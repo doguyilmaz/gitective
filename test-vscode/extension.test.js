@@ -341,7 +341,8 @@ suite("gitective", () => {
     await vscode.window.showTextDocument(doc);
     await vscode.commands.executeCommand("gitective.compareWithWorking");
     const { input } = vscode.window.tabGroups.activeTabGroup.activeTab;
-    assert.strictEqual(input.modified.fsPath, vscode.Uri.file(file).fsPath);
+    // Git can expand a Windows 8.3 temporary directory to its long name.
+    assert.strictEqual(fs.realpathSync.native(input.modified.fsPath), fs.realpathSync.native(file));
     assert.strictEqual(JSON.parse(input.original.query).relPath, "old.txt");
   });
 
