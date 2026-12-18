@@ -9,7 +9,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 dist = root / "dist"
-version = json.loads((root / "package.json").read_text())["version"]
+version = json.loads((root / "package.json").read_text(encoding="utf-8"))["version"]
 system = platform.system().lower()
 arch = {"aarch64": "arm64", "x86_64": "x64", "amd64": "x64"}.get(
     platform.machine().lower(), platform.machine().lower()
