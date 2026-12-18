@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { commitFile, git, makeRepo } from "./helpers";
-import { lineLog } from "../src/git/lineLog";
+import { lineLog, parseLineChange } from "../src/git/lineLog";
 import { messageBody, parseLogRecords, parseNameStatus } from "../src/core/gitLog";
 
 const US = "\x1f";
@@ -74,6 +74,30 @@ describe("parseNameStatus", () => {
     expect(parseNameStatus('R100\t"\\303\\241.ts"\tb.ts\n')).toEqual([
       { status: "R", path: "b.ts", oldPath: "á.ts" },
     ]);
+  });
+});
+
+describe("parseLineChange", () => {
+  test("reads legacy line patches without stripping spaces from the path", () => {
+    const patch = "diff --git a/a b/a \n--- a/a \n+++ b/a \n@@ -1,1 +1,1 @@\n";
+    expect(parseLineChange(patch)).toEqual({ status: "M", path: "a " });
+  });
+
+  test("decodes quoted paths and tab delimiters after extended patch metadata", () => {
+    const patch =
+      'diff --git "a/eski \\303\\247.ts" b/new file.ts\nindex b2f931a..c87805a 100644\n' +
+      '--- "a/eski \\303\\247.ts"\t\n+++ b/new file.ts\t\n@@ -1,1 +1,1 @@\n';
+    expect(parseLineChange(patch)).toEqual({
+      status: "R",
+      oldPath: "eski ç.ts",
+      path: "new file.ts",
+    });
+  });
+
+  test("rejects unsafe paths after decoding", () => {
+    expect(
+      parseLineChange('diff --git a/a b/b\n--- a/a\n+++ "b/\\056\\056/b"\n@@ -1 +1 @@\n'),
+    ).toBeUndefined();
   });
 });
 
