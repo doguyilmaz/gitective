@@ -16,6 +16,13 @@ bun run watch      # rebuild on save
 Press `F5` in VS Code to launch an Extension Development Host, then `Cmd+R` in that window after
 each change.
 
+## Website
+
+Run `bun run build:website` and open `dist/website/index.html`. The static site uses the
+extension manifest for links and shares the logo and social preview with the repository.
+Deploy only `dist/website` as static assets, including `_headers` for the site’s security policy.
+Run `bun run test:website` with Chrome installed to verify switching views and editors.
+
 ## Layout
 
 - `media/icon.svg` is the shared logo. JetBrains packages it at 40 × 40. Export the full viewBox

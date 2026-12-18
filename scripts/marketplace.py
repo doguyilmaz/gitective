@@ -23,13 +23,14 @@ write("package-control.json", {
     }],
 })
 write("github.json", {
-    "description": "Git blame and history in your editor. Trace a line to its commit, follow renames and compare revisions.",
-    "topics": ["git", "git-blame", "git-history", "vscode-extension", "intellij-plugin",
+    "homepage": PACKAGE["homepage"],
+    "description": "Git blame and line history for VS Code, JetBrains IDEs, Neovim, Sublime Text and Zed. Trace commits across renames.",
+    "topics": ["git", "git-blame", "git-history", "git-diff", "vscode", "vscode-extension", "open-vsx", "intellij-plugin",
                "neovim-plugin", "sublime-text", "zed", "cli", "typescript"],
 })
 write("jetbrains.json", {
     "name": PACKAGE["displayName"],
-    "homepage": REPO,
+    "homepage": PACKAGE["homepage"],
     "source": REPO,
     "issues": PACKAGE["bugs"]["url"],
     "license": PACKAGE["license"],

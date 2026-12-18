@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/doguyilmaz/gitective/issues"
   },
-  "homepage": "https://github.com/doguyilmaz/gitective#readme",
+  "homepage": "https://gitective.doguyilmaz.com",
   "icon": "media/icon.png",
   "galleryBanner": {
     "color": "#1b191f",
@@ -435,6 +435,7 @@
   },
   "scripts": {
     "build": "bun esbuild.mjs",
+    "build:website": "bun website/build.mjs",
     "build:cli": "bun scripts/build-cli.mjs",
     "build:standalone": "bun build src/cli/main.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/bin/gitective",
     "watch": "bun esbuild.mjs --watch",
@@ -442,6 +443,7 @@
     "lint": "eslint .",
     "format": "prettier --write src test",
     "test": "bun test",
+    "test:website": "bun run build:website && bun website/test.mjs",
     "test:vsc": "bun run build && vscode-test",
     "vscode:prepublish": "bun esbuild.mjs --production",
     "package": "vsce package"
@@ -455,6 +457,7 @@
     "@vscode/vsce": "4.1.1",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
+    "playwright-core": "1.65.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0"

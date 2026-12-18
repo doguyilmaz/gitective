@@ -1,11 +1,18 @@
 <p align="center">
-  <img src="media/icon.png" width="96" alt="Gitective">
+  <a href="https://gitective.doguyilmaz.com"><img src="media/icon.png" width="96" alt="Gitective"></a>
 </p>
 
 <h1 align="center">Gitective</h1>
 
-<p align="center"><strong>Trace a line back to the commit that changed it.</strong><br>
-Git blame and line history in your editor.</p>
+<p align="center"><strong>Who changed this line?</strong><br>
+Find the commit, inspect the diff and follow the line across file renames.</p>
+
+<p align="center">
+  <a href="https://gitective.doguyilmaz.com">Website</a> ·
+  <a href="https://gitective.doguyilmaz.com#install">Choose your editor</a> ·
+  <a href="#customize-vs-code">VS Code settings</a> ·
+  <a href="#privacy">Privacy</a>
+</p>
 
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=doguyilmaz.gitective"><img alt="VS Code Marketplace" src="https://badgen.net/vs-marketplace/v/doguyilmaz.gitective?label=Marketplace&color=1b191f"></a>
@@ -13,11 +20,11 @@ Git blame and line history in your editor.</p>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-ff9a27"></a>
 </p>
 
-<p align="center"><a href="#start-in-vs-code">VS Code</a> · <a href="#other-editors">JetBrains, Neovim, Sublime Text and Zed</a></p>
+Use the published extension in VS Code or an editor with access to [Open VSX](https://open-vsx.org/extension/doguyilmaz/gitective). For JetBrains IDEs, Neovim, Sublime Text and Zed, see [local integrations](#other-editors).
 
 ## Start in VS Code
 
-Install Gitective from the VS Code Marketplace or Open VSX. Open a tracked file in a trusted Git repository and place the cursor on a line.
+Search for **Gitective** in Extensions or [install from the Marketplace](https://marketplace.visualstudio.com/items?itemName=doguyilmaz.gitective). Open a tracked file in a trusted Git repository and place the cursor on a line.
 
 ![Example showing the author of a timeout change, its hover card and a diff from 2000 to 5000 milliseconds](media/demo.gif)
 
@@ -94,7 +101,9 @@ Inline Blame.
 
 ## Other editors
 
-Build these experimental integrations locally with the [setup guide](editors/SETUP.md). Each package includes a helper for its operating system and processor. Queries run on demand and require Git on your PATH.
+If your editor uses Open VSX, search its extension gallery for **Gitective**. Availability depends on the editor’s registry and policies.
+
+The integrations below are experimental. Follow the [setup guide](editors/SETUP.md) to build a package for your operating system and processor. Each includes a local helper and runs queries on demand. Git must be on your PATH.
 
 | Editor                                    | How to use it                                                           | Unsaved text             |
 | ----------------------------------------- | ----------------------------------------------------------------------- | ------------------------ |

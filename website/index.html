@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#16151b" />
+    <title>Gitective · Git blame and line history</title>
+    <meta
+      name="description"
+      content="Find the commit behind a line of code. Explore Git history in VS Code, JetBrains IDEs, Neovim, Sublime Text and Zed."
+    />
+    <link rel="canonical" href="{{site}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Gitective" />
+    <meta property="og:url" content="{{site}}" />
+    <meta property="og:title" content="Gitective · Git blame and line history" />
+    <meta
+      property="og:description"
+      content="Trace a line to its Git commit and follow its history across renames."
+    />
+    <meta property="og:image" content="{{site}}/social-preview.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="Gitective fox and Git branches" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="icon.svg" />
+    <link rel="preload" as="font" href="assets/dm-sans.woff2" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body id="top">
+    <header>
+      <a href="#top" class="brand" aria-label="Gitective">G<span>i</span>tect<span>i</span>ve</a>
+      <nav aria-label="Main">
+        <a href="#install">Install</a><a href="{{repo}}#readme">Docs</a
+        ><a href="{{repo}}"
+          ><img class="light" src="assets/github.svg" width="18" height="18" alt="" />GitHub</a
+        >
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>Who changed<br />this line?</h1>
+        <p>
+          Trace a line of code to its Git commit, see what changed and follow its history across
+          renames.
+        </p>
+        <div class="art">
+          <svg viewBox="0 0 400 400" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="rail">
+                <stop stop-color="#ff9d47" stop-opacity="0" />
+                <stop offset=".55" stop-color="#f47825" />
+                <stop offset="1" stop-color="#ffc678" />
+              </linearGradient>
+            </defs>
+            <g stroke="#ab754c" stroke-opacity=".26" stroke-width="1.2">
+              <path
+                d="M10 -20 C70 110 105 213 310 216H430M5 386C43 386 104 346 134 288S180 82 310 82H440"
+              />
+              <path d="M-40 355H66Q119 355 147 302L325 -41M60 -20C120 151 160 185 320 185H440" />
+            </g>
+            <path
+              d="M-60 347H52Q118 347 150 280L212 151Q236 101 315 101H439"
+              stroke="url(#rail)"
+              stroke-width="2.6"
+            />
+            <path
+              d="M91 -4V59Q91 96 118 135L202 244Q237 284 290 284H430"
+              stroke="url(#rail)"
+              stroke-width="2"
+            />
+            <g fill="#211b1c" stroke="#f3994d" stroke-width="2.8">
+              <circle cx="335" cy="101" r="6" />
+              <circle cx="92" cy="339" r="6" />
+              <circle cx="91" cy="59" r="5" />
+              <circle cx="320" cy="284" r="5" />
+            </g>
+          </svg>
+          <img src="icon.svg" width="240" height="240" alt="" />
+        </div>
+      </section>
+      <section class="demo" aria-label="Example Git history">
+        <div class="heading">
+          <span><b>TS</b> client.ts</span>
+          <div class="switch" role="radiogroup" aria-label="Code view">
+            <label><input type="radio" name="view" value="blame" checked />Blame</label>
+            <label><input type="radio" name="view" value="diff" />Diff</label>
+          </div>
+        </div>
+        <div class="code">
+          <div class="line">
+            <i>41</i><code><b>const</b> client = <em>createClient</em>({</code>
+          </div>
+          <div class="stack change">
+            <div class="annotation line">
+              <i>42</i><code>&nbsp; timeout: <strong>5000</strong>,</code
+              ><span>Mira Chen, 2 days ago</span>
+            </div>
+            <div class="diff">
+              <div class="line minus"><i>−</i><code>&nbsp; timeout: 2000,</code></div>
+              <div class="line plus"><i>+</i><code>&nbsp; timeout: 5000,</code></div>
+            </div>
+          </div>
+          <div class="line">
+            <i>43</i><code>&nbsp; retries: <strong>3</strong>,</code>
+          </div>
+          <div class="line"><i>44</i><code>})</code></div>
+        </div>
+        <div class="history">
+          <svg width="21" height="16" viewBox="0 0 20 14" aria-hidden="true">
+            <path d="M0 7h6m8 0h6" />
+            <circle cx="10" cy="7" r="4" />
+          </svg>
+          <code>c8f31ad</code><span>Allow more time for slow connections</span>
+        </div>
+      </section>
+      <section class="install" id="install" aria-labelledby="choose">
+        <h2 id="choose">Choose your editor</h2>
+        <div class="editors" role="radiogroup" aria-labelledby="choose">
+          <label
+            ><input type="radio" name="editor" value="vscode" checked /><img
+              src="assets/vscode.svg"
+              alt=""
+              width="32"
+              height="32"
+            />VS Code</label
+          >
+          <label
+            ><input type="radio" name="editor" value="jetbrains" /><img
+              src="assets/jetbrains.svg"
+              alt=""
+              width="32"
+              height="32"
+            />JetBrains</label
+          >
+          <label
+            ><input type="radio" name="editor" value="neovim" /><img
+              src="assets/neovim.svg"
+              alt=""
+              width="32"
+              height="32"
+            />Neovim</label
+          >
+          <label
+            ><input type="radio" name="editor" value="sublime" /><img
+              src="assets/sublime.svg"
+              alt=""
+              width="32"
+              height="32"
+            />Sublime Text</label
+          >
+          <label
+            ><input type="radio" name="editor" value="zed" /><img
+              src="assets/zed.svg"
+              alt=""
+              width="32"
+              height="32"
+            />Zed</label
+          >
+        </div>
+        <div class="stack choices">
+          <section class="choice vscode" aria-label="Visual Studio Code">
+            <div>
+              <h3>Visual Studio Code</h3>
+              <p>
+                Open a tracked file and place your cursor on a line. Hover over the annotation to
+                see the commit.
+              </p>
+            </div>
+            <div class="actions">
+              <a class="primary" href="{{marketplace}}"
+                >Install for VS Code<svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  aria-hidden="true"
+                >
+                  <path d="M2 14 14 2M3 2H14V13" /></svg
+              ></a>
+              <a href="{{repo}}#start-in-vs-code">Editor guide</a>
+            </div>
+            <div class="context">
+              <div class="family">
+                <a href="{{openvsx}}">Get it on Open VSX ↗</a>
+                <ul>
+                  <li>
+                    <img class="light" src="assets/grok.svg" alt="" width="20" height="20" /><span
+                      >Grok Build<small>formerly Cursor</small></span
+                    >
+                  </li>
+                  <li>
+                    <img src="assets/devin.svg" alt="" width="20" height="20" /><span
+                      >Devin Desktop<small>formerly Windsurf</small></span
+                    >
+                  </li>
+                  <li><img src="assets/vscodium.svg" alt="" width="20" height="20" />VSCodium</li>
+                  <li><img src="assets/kiro.svg" alt="" width="20" height="20" />Kiro</li>
+                  <li>
+                    <img src="assets/antigravity.svg" alt="" width="20" height="20" />Antigravity
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </section>
+          <section class="choice jetbrains" aria-label="JetBrains IDEs">
+            <div>
+              <h3>JetBrains IDEs</h3>
+              <p>
+                Right-click a line in a trusted project and choose Gitective. Select Show Changes to
+                open the IDE’s diff viewer.
+              </p>
+            </div>
+            <div class="actions">
+              <a class="primary" href="{{repo}}/blob/main/editors/SETUP.md#jetbrains"
+                >Build for JetBrains<svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  aria-hidden="true"
+                >
+                  <path d="M2 14 14 2M3 2H14V13" /></svg
+              ></a>
+              <a href="{{repo}}/tree/main/editors/jetbrains">Editor guide</a>
+            </div>
+            <div class="context">
+              <p>
+                <b>Local build</b> Use IntelliJ Platform build 261 or later. Choose the ZIP for your
+                OS and processor.
+              </p>
+            </div>
+          </section>
+          <section class="choice neovim" aria-label="Neovim">
+            <div>
+              <h3>Neovim</h3>
+              <p>
+                Run <code>:GitectiveInline</code> for a line note or
+                <code>:GitectiveHistory</code> to browse earlier revisions.
+              </p>
+            </div>
+            <div class="actions">
+              <a class="primary" href="{{repo}}/blob/main/editors/SETUP.md#platform-packages"
+                >Build for Neovim<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2 14 14 2M3 2H14V13" /></svg
+              ></a>
+              <a href="{{repo}}/tree/main/editors/neovim">Editor guide</a>
+            </div>
+            <div class="context">
+              <p>
+                <b>Local build</b> Requires Neovim 0.10.0 or later. Press <kbd>q</kbd> or
+                <kbd>Esc</kbd> to close a popup.
+              </p>
+            </div>
+          </section>
+          <section class="choice sublime" aria-label="Sublime Text">
+            <div>
+              <h3>Sublime Text</h3>
+              <p>
+                Open the command palette and type Gitective. Choose an inline annotation, a commit
+                popup or a history panel.
+              </p>
+            </div>
+            <div class="actions">
+              <a class="primary" href="{{repo}}/blob/main/editors/SETUP.md#platform-packages"
+                >Build for Sublime<svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  aria-hidden="true"
+                >
+                  <path d="M2 14 14 2M3 2H14V13" /></svg
+              ></a>
+              <a href="{{repo}}/tree/main/editors/sublime">Editor guide</a>
+            </div>
+            <div class="context">
+              <p>
+                <b>Local build</b> Extract the platform package into your Sublime Text 4 Packages
+                directory.
+              </p>
+            </div>
+          </section>
+          <section class="choice zed" aria-label="Zed tasks">
+            <div>
+              <h3>Zed tasks</h3>
+              <p>
+                Run <code>task: spawn</code> and search for Gitective. In the Git Graph, right-click
+                a commit to inspect it.
+              </p>
+            </div>
+            <div class="actions">
+              <a class="primary" href="{{repo}}/blob/main/editors/SETUP.md#zed"
+                >Set up Zed tasks<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2 14 14 2M3 2H14V13" /></svg
+              ></a>
+              <a href="{{repo}}/tree/main/editors/zed">Editor guide</a>
+            </div>
+            <div class="context">
+              <p>
+                <b>Local tasks</b> Zed reads the saved file. Save edits that move lines before
+                checking their history.
+              </p>
+            </div>
+          </section>
+        </div>
+      </section>
+      <section class="guide" aria-labelledby="guide">
+        <h2 id="guide">Following a change</h2>
+        <dl>
+          <div>
+            <dt>Blame</dt>
+            <dd>
+              Who changed the timeout to <code>5000</code>? Git blame finds the last commit that
+              touched that line. Its message explains why the limit went up.
+            </dd>
+          </div>
+          <div>
+            <dt>Line history</dt>
+            <dd>
+              Was it always <code>2000</code> before that? Follow just that line back through
+              earlier commits, even if the file changed names.
+            </dd>
+          </div>
+          <div>
+            <dt>File history</dt>
+            <dd>
+              Did the retry count change too? Browse the file’s commits to find edits to nearby
+              lines that line history left out.
+            </dd>
+          </div>
+        </dl>
+      </section>
+    </main>
+    <footer>
+      <p>Git runs locally. No telemetry. <a href="{{repo}}#privacy">Privacy and avatars</a></p>
+      <nav aria-label="Footer">
+        <a href="{{repo}}/blob/main/LICENSE">MIT License</a><a href="{{repo}}/issues">Issues</a
+        ><a href="credits.html">Credits</a>
+      </nav>
+    </footer>
+  </body>
+</html>

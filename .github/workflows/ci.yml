@@ -37,6 +37,8 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
       - run: bun run test
         if: matrix.os == 'ubuntu-latest'
+      - run: bun run test:website
+        if: matrix.os == 'ubuntu-latest' && !inputs.release
       - run: python3 -B scripts/test-release.py
         if: matrix.os == 'ubuntu-latest'
       - run: bun run build:cli
