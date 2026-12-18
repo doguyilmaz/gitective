@@ -1,5 +1,6 @@
 import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.execution.process.CapturingProcessHandler;
+import com.intellij.util.SVGLoader;
 import dev.gitective.ArgumentsKt;
 import dev.gitective.Query;
 import java.nio.charset.StandardCharsets;
@@ -11,6 +12,15 @@ class PluginCheck {
     public static void main(String[] args) {
         // The IDE process handler keeps its executor alive after a standalone test.
         try (var jar = new JarFile(args[0])) {
+            var logo = jar.getJarEntry("META-INF/pluginIcon.svg");
+            if (logo == null) throw new AssertionError("Missing plugin logo");
+            for (int scale : new int[]{1, 2}) {
+                try (var stream = jar.getInputStream(logo)) {
+                    var icon = SVGLoader.load(stream, (float) scale);
+                    if (icon.getWidth(null) != 40 * scale || icon.getHeight(null) != 40 * scale)
+                        throw new AssertionError("Incorrect plugin logo size at scale " + scale);
+                }
+            }
             var xml = jar.getInputStream(jar.getJarEntry("META-INF/plugin.xml"));
             var descriptor = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml);
             var actions = descriptor.getElementsByTagName("action");

@@ -18,6 +18,10 @@ each change.
 
 ## Layout
 
+- `media/icon.svg` is the shared logo. JetBrains packages it at 40 × 40. Export the full viewBox
+  as a transparent 256 × 256 `media/icon.png` for VS Code and the README.
+- `.github/social-preview.png` is the 1280 × 640 repository card. GitHub uses the image uploaded
+  under Settings → Social preview, so changing the file alone does not update shared links.
 - `src/core/` — pure logic, no `vscode` import, every module has a bun test.
 - `src/git/` — the only place git is spawned (`execFile`, argument arrays, never a shell).
 - `src/cli/` and `editors/` — [optional editor integrations](editors/SETUP.md) using the shared Git code.

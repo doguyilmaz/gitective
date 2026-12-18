@@ -5,13 +5,15 @@
 <h1 align="center">Gitective</h1>
 
 <p align="center"><strong>Trace a line back to the commit that changed it.</strong><br>
-Git blame, line history and side-by-side diffs in VS Code.</p>
+Git blame and line history in your editor.</p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=doguyilmaz.gitective"><img alt="VS Code Marketplace" src="https://badgen.net/vs-marketplace/v/doguyilmaz.gitective?label=Marketplace&color=1a1626"></a>
-  <a href="https://open-vsx.org/extension/doguyilmaz/gitective"><img alt="Open VSX" src="https://img.shields.io/open-vsx/v/doguyilmaz/gitective?label=Open%20VSX&color=1a1626"></a>
-  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-f6c177"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=doguyilmaz.gitective"><img alt="VS Code Marketplace" src="https://badgen.net/vs-marketplace/v/doguyilmaz.gitective?label=Marketplace&color=1b191f"></a>
+  <a href="https://open-vsx.org/extension/doguyilmaz/gitective"><img alt="Open VSX" src="https://img.shields.io/open-vsx/v/doguyilmaz/gitective?label=Open%20VSX&color=1b191f"></a>
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-ff9a27"></a>
 </p>
+
+<p align="center"><a href="#start-in-vs-code">VS Code</a> · <a href="#other-editors">JetBrains, Neovim and Zed</a></p>
 
 ## Start in VS Code
 
@@ -49,25 +51,25 @@ commit author's name. The cards and inline text use “You” for the configured
 <details>
 <summary>All VS Code settings and template fields</summary>
 
-| Setting | Default | Description |
-| --- | --- | --- |
-| `gitective.inline.enabled` | `true` | Inline blame for the current line |
-| `gitective.inline.format` | `${author}, ${ago} • ${message}` | Inline template |
-| `gitective.inline.ageTint` | `true` | Tint the annotation by commit age (`gitective.inlineBlame.age1…age5` colors) |
-| `gitective.hover.enabled` | `true` | Blame hover card |
-| `gitective.hover.format` | empty | Replace the rich heading and subject with a plain text template |
-| `gitective.hover.showBody` | `true` | Show the commit body in both cards |
-| `gitective.hover.trigger` | `annotation` | Card over the inline annotation only, or `line` for any line |
-| `gitective.hover.avatars` | `true` | Author avatars (GitHub or Gravatar with cached images and initials offline) |
-| `gitective.hover.showChanges` | `true` | The blamed line's own diff line in the hover |
-| `gitective.statusBar.enabled` | `true` | Status bar blame (click opens the commit menu) |
-| `gitective.statusBar.format` | `$(git-commit) ${author}, ${ago}` | Status bar template (codicons allowed) |
-| `gitective.statusBar.tooltipFormat` | empty | Override the editor hover template in the status bar tooltip |
-| `gitective.commitMenu.format` | `Commit ${sha} · ${message}` | Commit menu title |
-| `gitective.dateFormat` | `medium` | Absolute date style for `${date}`, `${agoOrDate}`, hover |
-| `gitective.message.maxLength` | `60` | Message truncation for inline and status bar |
-| `gitective.blame.ignoreWhitespace` | `false` | `git blame -w`: reformatting commits stop claiming lines |
-| `gitective.blame.ignoreRevsFile` | `true` | Honor `.git-blame-ignore-revs` at the repo root |
+| Setting                             | Default                           | Description                                                                  |
+| ----------------------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
+| `gitective.inline.enabled`          | `true`                            | Inline blame for the current line                                            |
+| `gitective.inline.format`           | `${author}, ${ago} • ${message}`  | Inline template                                                              |
+| `gitective.inline.ageTint`          | `true`                            | Tint the annotation by commit age (`gitective.inlineBlame.age1…age5` colors) |
+| `gitective.hover.enabled`           | `true`                            | Blame hover card                                                             |
+| `gitective.hover.format`            | empty                             | Replace the rich heading and subject with a plain text template              |
+| `gitective.hover.showBody`          | `true`                            | Show the commit body in both cards                                           |
+| `gitective.hover.trigger`           | `annotation`                      | Card over the inline annotation only, or `line` for any line                 |
+| `gitective.hover.avatars`           | `true`                            | Author avatars (GitHub or Gravatar with cached images and initials offline)  |
+| `gitective.hover.showChanges`       | `true`                            | The blamed line's own diff line in the hover                                 |
+| `gitective.statusBar.enabled`       | `true`                            | Status bar blame (click opens the commit menu)                               |
+| `gitective.statusBar.format`        | `$(git-commit) ${author}, ${ago}` | Status bar template (codicons allowed)                                       |
+| `gitective.statusBar.tooltipFormat` | empty                             | Override the editor hover template in the status bar tooltip                 |
+| `gitective.commitMenu.format`       | `Commit ${sha} · ${message}`      | Commit menu title                                                            |
+| `gitective.dateFormat`              | `medium`                          | Absolute date style for `${date}`, `${agoOrDate}`, hover                     |
+| `gitective.message.maxLength`       | `60`                              | Message truncation for inline and status bar                                 |
+| `gitective.blame.ignoreWhitespace`  | `false`                           | `git blame -w`: reformatting commits stop claiming lines                     |
+| `gitective.blame.ignoreRevsFile`    | `true`                            | Honor `.git-blame-ignore-revs` at the repo root                              |
 
 Templates support `${author}` `${authorEmail}` `${ago}` `${agoOrDate}` `${date}` `${message}` `${sha}`.
 `${agoOrDate}` is relative under 30 days and an absolute date after.
@@ -77,11 +79,11 @@ Templates support `${author}` `${authorEmail}` `${ago}` `${agoOrDate}` `${date}`
 <details>
 <summary>Keyboard shortcuts and commands</summary>
 
-| Key | Does | When |
-| --- | --- | --- |
-| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>b</kbd> | Commit menu for the current line | editor focused |
-| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>h</kbd> | Line history | editor focused |
-| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>,</kbd> / <kbd>.</kbd> | Older / newer revision | a Gitective revision or diff tab is active |
+| Key                                                         | Does                             | When                                       |
+| ----------------------------------------------------------- | -------------------------------- | ------------------------------------------ |
+| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>b</kbd>                | Commit menu for the current line | editor focused                             |
+| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>h</kbd>                | Line history                     | editor focused                             |
+| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>,</kbd> / <kbd>.</kbd> | Older / newer revision           | a Gitective revision or diff tab is active |
 
 `Gitective:` Commit Menu for Current Line · Inspect Commit · Changes with Previous Revision · Changes
 with Working Tree · Open File at Revision · File History · Line History · Search Commits · Open Commit
@@ -94,11 +96,11 @@ Inline Blame.
 
 The local integrations below are experimental and use the Gitective CLI. See the [setup guide](editors/SETUP.md) for build and installation instructions.
 
-| Editor | How to use it | Unsaved text |
-| --- | --- | --- |
-| Neovim | `:GitectiveInline` or a scrollable popup | Included in line queries |
-| JetBrains | **Gitective** in the editor context menu | Included in line queries |
-| Zed | Run `task: spawn` and select a Gitective task | Uses the saved file |
+| Editor    | How to use it                                 | Unsaved text             |
+| --------- | --------------------------------------------- | ------------------------ |
+| Neovim    | `:GitectiveInline` or a scrollable popup      | Included in line queries |
+| JetBrains | **Gitective** in the editor context menu      | Included in line queries |
+| Zed       | Run `task: spawn` and select a Gitective task | Uses the saved file      |
 
 ## Privacy
 

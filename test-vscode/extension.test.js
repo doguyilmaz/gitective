@@ -71,6 +71,14 @@ suite("gitective", () => {
     }
   });
 
+  test("loads the extension icon from the manifest", () => {
+    const extension = vscode.extensions.getExtension(extensionId);
+    const png = fs.readFileSync(path.join(extension.extensionPath, extension.packageJSON.icon));
+    assert.strictEqual(png.toString("hex", 0, 8), "89504e470d0a1a0a");
+    assert.strictEqual(png.readUInt32BE(16), 256);
+    assert.strictEqual(png.readUInt32BE(20), 256);
+  });
+
   test("contributes configuration defaults", () => {
     const config = vscode.workspace.getConfiguration("gitective");
     assert.strictEqual(config.get("inline.enabled"), true);

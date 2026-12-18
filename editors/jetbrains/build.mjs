@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +34,7 @@ try {
   );
   const descriptor = readFileSync(join(project, "resources/META-INF/plugin.xml"), "utf8");
   mkdirSync(join(classes, "META-INF"), { recursive: true });
+  copyFileSync(join(root, "media/icon.svg"), join(classes, "META-INF/pluginIcon.svg"));
   writeFileSync(join(classes, "META-INF/plugin.xml"), descriptor.replace("@VERSION@", version));
   mkdirSync(join(root, "dist"), { recursive: true });
   execFileSync(
