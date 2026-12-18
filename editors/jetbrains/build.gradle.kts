@@ -1,5 +1,9 @@
 import groovy.json.JsonSlurper
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
+import org.jetbrains.intellij.platform.gradle.tasks.BuildPluginTask
+import org.jetbrains.intellij.platform.gradle.tasks.PreparePluginVariantTask
 import org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask
+import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 
 plugins {
     kotlin("jvm") version "2.3.21"
@@ -7,7 +11,9 @@ plugins {
 }
 
 val root = projectDir.resolve("../..")
-val sdk = providers.environmentVariable("IDEA_HOME").get()
+val sdk = providers.environmentVariable("IDEA_HOME").orNull?.takeIf { it.isNotBlank() }
+val ideaVersion = "2026.1.3"
+val nativeDir = providers.gradleProperty("nativeDir").orNull?.let { file(it) }
 val engine = root.resolve("dist/bin/" + if (System.getProperty("os.name").startsWith("Windows")) "gitective.exe" else "gitective")
 version = (JsonSlurper().parse(root.resolve("package.json")) as Map<*, *>)["version"].toString()
 
@@ -18,7 +24,7 @@ repositories {
 
 dependencies {
     intellijPlatform {
-        local(sdk)
+        if (sdk != null) local(sdk) else intellijIdea(ideaVersion)
         pluginVerifier()
     }
 }
@@ -31,6 +37,16 @@ kotlin {
 sourceSets.main { resources.srcDir("resources") }
 
 intellijPlatform {
+    if (nativeDir != null) {
+        nativeVariants {
+            enabled.set(true)
+            mac.arm64.from(nativeDir.resolve("darwin-arm64"))
+            mac.x86_64.from(nativeDir.resolve("darwin-x64"))
+            linux.arm64.from(nativeDir.resolve("linux-arm64"))
+            linux.x86_64.from(nativeDir.resolve("linux-x64"))
+            windows.x86_64.from(nativeDir.resolve("windows-x64"))
+        }
+    }
     pluginConfiguration {
         version = project.version.toString()
         ideaVersion { sinceBuild = "261" }
@@ -41,15 +57,35 @@ intellijPlatform {
         password.set(providers.environmentVariable("GITECTIVE_PRIVATE_KEY_PASSWORD"))
     }
     pluginVerification {
-        ides { local(sdk) }
+        failureLevel.set(listOf(
+            VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
+            VerifyPluginTask.FailureLevel.INTERNAL_API_USAGES,
+            VerifyPluginTask.FailureLevel.OVERRIDE_ONLY_API_USAGES,
+            VerifyPluginTask.FailureLevel.MISSING_DEPENDENCIES,
+        ))
+        ides {
+            if (sdk != null) local(sdk) else create(IntelliJPlatformType.IntellijIdea, ideaVersion)
+        }
     }
+}
+
+// An upload must verify the exact ZIP selected for that Marketplace update.
+providers.gradleProperty("verifyArchive").orNull?.let { path ->
+    tasks.verifyPlugin { archiveFile.set(file(path)) }
 }
 
 tasks.verifyPluginSignature {
     mustRunAfter(tasks.signPlugin)
 }
 
-tasks.buildPlugin {
+tasks.withType<PreparePluginVariantTask>().configureEach {
+    pluginVersion.set(project.version.toString())
+}
+
+// The Gradle plugin also registers an empty ZIP for unconfigured platforms.
+tasks.named("buildPluginVariants_windows_arm64") { enabled = false }
+
+tasks.withType<BuildPluginTask>().configureEach {
     filesMatching("**/bin/gitective") { permissions { unix("755") } }
 }
 
@@ -61,6 +97,7 @@ tasks.processResources {
 }
 
 tasks.withType<PrepareSandboxTask>().configureEach {
+    if (nativeDir != null) return@configureEach
     doFirst { check(engine.isFile) { "Run bun run build:standalone first." } }
     from(engine) {
         into("gitective/bin")

@@ -1,0 +1,15 @@
+name: Prepare Gradle
+description: Install the pinned JDK and Gradle for IntelliJ Platform builds
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: "21"
+    - shell: bash
+      run: |
+        curl -fsSL --retry 3 https://services.gradle.org/distributions/gradle-9.8.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+        echo "dce76f55f8e251a3a1f130eb120f30b3d271de2b76c9b0729d316b5a1b6dc01f  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+        unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/gradle-9.8.1/bin" >> "$GITHUB_PATH"

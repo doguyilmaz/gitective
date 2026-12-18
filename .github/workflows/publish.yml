@@ -1,0 +1,148 @@
+name: Publish one channel
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        type: choice
+        description: Choose an existing distribution channel
+        options: [verify, vscode, open-vsx, jetbrains, neovim]
+        default: verify
+      digest:
+        type: string
+        description: SHA-256 of SHA256SUMS from Prepare release
+        required: true
+      platform:
+        type: choice
+        description: JetBrains update target
+        options: [darwin-arm64, darwin-x64, linux-arm64, linux-x64, windows-x64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ inputs.channel }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the selected release and channel
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          PLATFORM: ${{ inputs.platform }}
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_TYPE" = tag
+          test "$GITHUB_REF_NAME" = "v$version"
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = false
+          gh release download "$GITHUB_REF_NAME" --dir packages
+          cd packages
+          echo "$DIGEST  SHA256SUMS" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          if [[ "$CHANNEL" == jetbrains ]]; then
+            test -f "gitective-jetbrains-$version-$PLATFORM.zip"
+          fi
+          diff -u <(cut -c67- SHA256SUMS | LC_ALL=C sort) <(find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.channel != 'verify'
+        with:
+          name: checked
+          path: |
+            packages/SHA256SUMS
+            packages/*.vsix
+            packages/gitective-jetbrains-*-${{ inputs.platform }}.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  vscode:
+    needs: verify
+    if: inputs.channel == 'vscode' || inputs.channel == 'open-vsx'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.channel }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checked
+      - if: inputs.channel == 'vscode'
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bunx vsce publish --oidc --packagePath "gitective-${GITHUB_REF_NAME#v}.vsix"
+      - if: inputs.channel == 'open-vsx'
+        run: bunx ovsx@1.5.0 publish "gitective-${GITHUB_REF_NAME#v}.vsix" --trusted-publishing
+
+  jetbrains:
+    needs: verify
+    if: inputs.channel == 'jetbrains'
+    environment: jetbrains
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/gradle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checked
+      - name: Reject updates with unresolved dependencies
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: gradle -p editors/jetbrains -PverifyArchive="$PWD/gitective-jetbrains-${GITHUB_REF_NAME#v}-$PLATFORM.zip" verifyPlugin
+      - name: Upload one update after the first manual submission
+        env:
+          TOKEN: ${{ secrets.JETBRAINS_TOKEN }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          test -n "$TOKEN"
+          curl --fail-with-body --silent --show-error --output /dev/null \
+            -H "Authorization: Bearer $TOKEN" -F xmlId=dev.gitective.history \
+            -F "file=@gitective-jetbrains-${GITHUB_REF_NAME#v}-$PLATFORM.zip" \
+            https://plugins.jetbrains.com/api/updates/upload
+
+  neovim:
+    needs: verify
+    if: inputs.channel == 'neovim'
+    runs-on: ubuntu-latest
+    environment: neovim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checked
+      - run: python3 scripts/neovim.py SHA256SUMS "$RUNNER_TEMP/plugin"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/gitective.nvim
+          ref: main
+          path: mirror
+          token: ${{ secrets.NEOVIM_TOKEN }}
+      - name: Update the plugin repository atomically
+        working-directory: mirror
+        run: |
+          cp -R "$RUNNER_TEMP/plugin/." .
+          git add README.md LICENSE lua/gitective.lua lua/gitective/install.lua plugin/gitective.lua doc/gitective.txt
+          git diff --cached --stat
+          git diff --cached --check
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "release $GITHUB_REF_NAME"
+          git push --atomic origin HEAD:main "HEAD:refs/tags/$GITHUB_REF_NAME"

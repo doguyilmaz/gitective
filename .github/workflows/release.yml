@@ -1,50 +1,125 @@
-name: release
+name: Prepare release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Create a public GitHub release from an existing version tag
+        type: boolean
+        default: false
+      include_jetbrains:
+        description: Verify each native JetBrains ZIP for inclusion in a public release
+        type: boolean
+        default: false
+      confirm:
+        description: To publish, type the exact tag selected for this run
+        type: string
+        default: ""
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: prepare-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  publish:
+  validate:
     runs-on: ubuntu-latest
-    env:
-      # only a flag is job-wide; the token itself stays scoped to its step
-      HAS_OVSX: ${{ secrets.OVSX_PAT != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24.24.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-      - name: Check that the tag matches the extension version
+      - name: Require the matching tag for public releases
+        if: inputs.publish
+        env:
+          CONFIRM: ${{ inputs.confirm }}
         run: |
-          version=$(node -p "require('./package.json').version")
-          test "$GITHUB_REF_NAME" = "v$version"
-      - run: bun install --frozen-lockfile
-      - run: bun run check && bun run lint && bun run test
-      - run: xvfb-run -a bun run test:vsc
-        env:
-          VSCODE_VERSION: 1.85.0
-      - run: xvfb-run -a bun run test:vsc
-      - run: bun run package
-      - name: GitHub release with the vsix
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+          test "$GITHUB_REF_TYPE" = tag
+          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+          test "$CONFIRM" = "$GITHUB_REF_NAME"
+          grep -Fxq "## ${CONFIRM#v}" CHANGELOG.md
+
+  builds:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  assemble:
+    needs: builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          files: "*.vsix"
-          generate_release_notes: true
-      - name: Publish to the VS Code Marketplace
-        run: bunx vsce publish --packagePath *.vsix
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist/incoming
+          merge-multiple: true
+      - run: python3 scripts/release.py stage
+      - uses: ./.github/actions/gradle
+      - name: Verify shared IntelliJ code and build native variants
+        run: |
+          cp -R dist/native/linux-x64/bin dist/bin
+          gradle -p editors/jetbrains verifyPlugin
+          gradle -p editors/jetbrains -PnativeDir="$PWD/dist/native" buildPluginVariants
+      - name: Check package identity and engine hashes
+        run: python3 -B scripts/release.py bundle
+      - name: Verify every selected JetBrains archive before public distribution
+        if: inputs.include_jetbrains
+        run: |
+          for zip in "$PWD"/dist/release/gitective-jetbrains-*.zip; do
+            gradle -p editors/jetbrains -PverifyArchive="$zip" verifyPlugin
+          done
+      - name: Keep unverified JetBrains archives out of public releases
+        if: inputs.publish && !inputs.include_jetbrains
+        run: |
+          mkdir dist/local-only
+          mv dist/release/gitective-jetbrains-*.zip dist/local-only/
+          grep -v '  gitective-jetbrains-' dist/release/SHA256SUMS > dist/public-sums
+          mv dist/public-sums dist/release/SHA256SUMS
+      - name: Check final release checksums
+        run: |
+          cd dist/release
+          sha256sum -c SHA256SUMS
+          sha256sum SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - name: Test the generated Neovim checkout offline
+        run: |
+          python3 -B scripts/neovim.py dist/release/SHA256SUMS "$RUNNER_TEMP/plugin"
+          archive="$RUNNER_TEMP/nvim.tar.gz"
+          curl -fsSL --retry 3 https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-x86_64.tar.gz -o "$archive"
+          echo "c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          nvim="$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim"
+          export XDG_DATA_HOME="$RUNNER_TEMP/isolated-data"
+          export GITECTIVE_NVIM_DIR="$RUNNER_TEMP/plugin"
+          GITECTIVE_TEST_ARCHIVE="$(realpath dist/release/gitective-cli-*-linux-x64.zip)"
+          export GITECTIVE_TEST_ARCHIVE
+          "$nvim" --headless -u NONE -l editors/neovim/test-install.lua
+          "$nvim" --headless -u NONE -l editors/neovim/test.lua
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distribution
+          path: dist/release
+          compression-level: 0
+          if-no-files-found: error
+
+  github:
+    needs: assemble
+    if: inputs.publish && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: github-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distribution
+          path: packages
+      - name: Publish the verified files once
         env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-      - name: Publish to Open VSX
-        if: ${{ env.HAS_OVSX == 'true' }}
-        run: bunx ovsx@1.5.0 publish *.vsix
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd packages && sha256sum -c SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

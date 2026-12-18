@@ -18,7 +18,10 @@ try {
   if (packaged) {
     execFileSync("unzip", [
       "-q",
-      resolve(`editors/jetbrains/build/distributions/gitective-${version}.zip`),
+      resolve(
+        process.env.GITECTIVE_PLUGIN_ZIP ??
+          `editors/jetbrains/build/distributions/gitective-${version}.zip`,
+      ),
       "-d",
       repo,
     ]);

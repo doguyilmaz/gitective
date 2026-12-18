@@ -1,6 +1,11 @@
 name: ci
 
 on:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -12,7 +17,7 @@ jobs:
   verify:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.release && '["ubuntu-latest","ubuntu-24.04-arm","windows-latest","macos-latest","macos-15-intel"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,13 +31,15 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run check
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
       - run: bun run lint
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
       - run: bun run test
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
+      - run: python3 -B scripts/test-release.py
+        if: matrix.os == 'ubuntu-latest'
       - run: bun run build:cli
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
       - name: Check standalone editor packages
         shell: bash
         env:
@@ -41,7 +48,11 @@ jobs:
           bun run build:standalone
           bun test test/cli.test.ts
           for editor in cli neovim zed sublime; do
-            python3 scripts/package-editor.py "$editor"
+            if [[ "$RUNNER_OS" == Windows ]]; then
+              python scripts/package-editor.py "$editor"
+            else
+              python3 scripts/package-editor.py "$editor"
+            fi
           done
           cd dist
           if [[ "$RUNNER_OS" == macOS ]]; then
@@ -49,8 +60,17 @@ jobs:
           else
             sha256sum -c *.zip.sha256
           fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.release
+        with:
+          name: native-${{ matrix.os }}
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
       - name: Test Neovim integration
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
         run: |
           archive="$RUNNER_TEMP/nvim.tar.gz"
           curl -fsSL --retry 3 https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-x86_64.tar.gz -o "$archive"
@@ -60,14 +80,17 @@ jobs:
           "$nvim" --headless -u NONE -l editors/neovim/test.lua
           unzip -q dist/gitective-neovim-*.zip -d "$RUNNER_TEMP"
           GITECTIVE_NVIM_DIR="$RUNNER_TEMP/gitective.nvim" "$nvim" --headless -u NONE -l editors/neovim/test.lua
-      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run test:vsc
+      - if: matrix.os != 'ubuntu-24.04-arm' && matrix.os != 'macos-15-intel'
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run test:vsc
         env:
           VSCODE_VERSION: 1.85.0
-      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run test:vsc
+      - if: matrix.os != 'ubuntu-24.04-arm' && matrix.os != 'macos-15-intel'
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run test:vsc
       - run: bun run package
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
         with:
           name: vsix
+          if-no-files-found: error
           path: "*.vsix"

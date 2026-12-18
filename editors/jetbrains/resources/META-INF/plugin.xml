@@ -3,9 +3,22 @@
   <name>Gitective</name>
   <version>@VERSION@</version>
   <vendor>Gitective</vendor>
-  <description>Trace the current line to its Git commit. Show an inline annotation, inspect the message, browse line and file history, or compare revisions in the IDE diff viewer. Works locally in trusted projects with Git.</description>
+  <description><![CDATA[
+    <p>Trace a line back to the Git commit that changed it. Right-click in the editor
+    and choose <b>Gitective</b> to inspect the author, message and history.</p>
+    <ul>
+      <li>Show a temporary inline note and hover for commit details.</li>
+      <li>Follow line and file history across renames.</li>
+      <li>Compare revisions in the IDE diff viewer, including unsaved edits.</li>
+    </ul>
+    <p>Customize the inline format under Settings → Tools → Gitective.
+    Requires Git on PATH and a trusted local project. Queries run on demand.
+    No sign-in or telemetry.</p>
+  ]]></description>
   <idea-version since-build="261"/>
-  <depends>com.intellij.modules.platform</depends>
+  <dependencies>
+    <plugin id="com.intellij.modules.platform"/>
+  </dependencies>
   <extensions defaultExtensionNs="com.intellij">
     <applicationConfigurable id="dev.gitective.settings" parentId="tools" displayName="Gitective" instance="dev.gitective.Preferences"/>
   </extensions>

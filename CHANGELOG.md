@@ -5,7 +5,8 @@
 - Refresh the extension icon. The existing VS Code settings and shortcuts keep their defaults.
 - Add local builds of standalone platform packages for Neovim, JetBrains, Sublime Text and Zed tasks. These experimental integrations are separate from the VS Code extension.
 - Show changes in the JetBrains diff viewer and inspect commits from the Zed Git Graph menu.
-- Preserve first-line blame for UTF-8 files with a byte order mark.
+- Preserve first-line blame for UTF-8 files with a byte order mark. Use the editor’s encoding for unsaved text when supported.
+- Report missing Git separately from missing repositories. Keep existing Zed task files intact during installation.
 - Resolve historical paths in line history and avoid skipping revisions when HEAD changed another file.
 - Reuse HEAD blame and pause retries for 30 seconds after a timeout.
 - Customize the editor hover, status bar tooltip and commit menu title. Hide the commit body in both cards.

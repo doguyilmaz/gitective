@@ -1,0 +1,135 @@
+"""Validate native editor packages and assemble the files for one GitHub release."""
+import argparse
+import hashlib
+import io
+import json
+from pathlib import Path
+import shutil
+import stat
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+VERSION = PACKAGE["version"]
+REPO = PACKAGE["repository"]["url"].removesuffix(".git")
+TARGETS = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "windows-x64")
+FOLDERS = {"cli": "gitective", "neovim": "gitective.nvim", "sublime": "Gitective", "zed": "gitective"}
+
+
+def digest(path):
+    with path.open("rb") as src:
+        return hashlib.file_digest(src, "sha256").hexdigest()
+
+
+def engine_name(target):
+    return "gitective.exe" if target.startswith("windows-") else "gitective"
+
+
+def check_arch(data, target):
+    system, arch = target.split("-")
+    if system == "linux":
+        valid = data[:6] == b"\x7fELF\x02\x01" and data[18:20] == (b"\xb7\0" if arch == "arm64" else b"\x3e\0")
+    elif system == "darwin":
+        valid = data[:4] == b"\xcf\xfa\xed\xfe" and data[4:8] == (b"\x0c\0\0\x01" if arch == "arm64" else b"\x07\0\0\x01")
+    else:
+        offset = int.from_bytes(data[60:64], "little")
+        valid = data[:2] == b"MZ" and data[offset:offset+6] == b"PE\0\0\x64\x86"
+    if not valid:
+        raise ValueError(f"Unexpected executable for {target}")
+
+
+def check_engine(bundle, folder, target):
+    name = f"{folder}/bin/{engine_name(target)}"
+    engines = [n for n in bundle.namelist() if "/bin/" in n and not n.endswith("/")]
+    if engines != [name]:
+        raise ValueError(f"Missing or duplicate executable in {bundle.filename}")
+    if not target.startswith("windows-") and not (bundle.getinfo(name).external_attr >> 16 & stat.S_IXUSR):
+        raise ValueError(f"Invalid executable layout in {bundle.filename}")
+    data = bundle.read(name)
+    check_arch(data, target)
+    return data
+
+
+def archive(editor, target):
+    return f"gitective-{editor}-{VERSION}-{target}.zip"
+
+
+def stage(incoming, native):
+    for target in TARGETS:
+        dest = native / target / "bin" / engine_name(target)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        for editor, folder in FOLDERS.items():
+            path = incoming / archive(editor, target)
+            if Path(str(path) + ".sha256").read_text().strip() != f"{digest(path)}  {path.name}":
+                raise ValueError(f"Checksum mismatch for {path.name}")
+            with ZipFile(path) as bundle:
+                data = check_engine(bundle, folder, target)
+                if editor == "cli":
+                    dest.write_bytes(data)
+                    dest.chmod(0o755)
+                elif hashlib.sha256(data).hexdigest() != digest(dest):
+                    raise ValueError(f"Mismatched CLI in {path.name}")
+                if editor == "sublime":
+                    bundle.getinfo("Gitective/.no-sublime-package")
+                if editor == "zed":
+                    bundle.getinfo("gitective/install.py")
+
+
+def check_plugin(path, target, engine):
+    os_name, arch = target.replace("darwin", "mac").replace("x64", "x86_64").split("-")
+    with ZipFile(path) as bundle:
+        if hashlib.sha256(check_engine(bundle, "gitective", target)).hexdigest() != digest(engine):
+            raise ValueError(f"CLI mismatch in {path.name}")
+        jar = bundle.read(f"gitective/lib/gitective-{VERSION}.jar")
+    with ZipFile(io.BytesIO(jar)) as plugin:
+        xml = ET.fromstring(plugin.read("META-INF/plugin.xml"))
+        plugin.getinfo("META-INF/pluginIcon.svg")
+    deps = {node.text for node in xml.findall("depends")}
+    deps.update(node.get("id") for node in xml.findall("dependencies/plugin"))
+    if (xml.findtext("id") != "dev.gitective.history" or xml.findtext("version") != VERSION
+            or f"com.intellij.modules.os.{os_name}" not in deps
+            or f"com.intellij.modules.arch.{arch}" not in deps):
+        raise ValueError(f"Wrong JetBrains descriptor in {path.name}")
+
+
+def bundle_release(incoming, native, out):
+    stage(incoming, native)
+    vsix = incoming / f"gitective-{VERSION}.vsix"
+    with ZipFile(vsix) as bundle:
+        manifest = json.loads(bundle.read("extension/package.json"))
+        if any(manifest[k] != PACKAGE[k] for k in ("name", "publisher", "version")):
+            raise ValueError("Wrong extension identity")
+        bundle.getinfo("extension/dist/extension.js")
+        if any("/bin/" in name or "/editors/" in name for name in bundle.namelist()):
+            raise ValueError("Native files in VSIX")
+    files = {vsix.name: vsix}
+    for target in TARGETS:
+        for editor in FOLDERS:
+            name = archive(editor, target)
+            dest = name if editor != "sublime" else f"Gitective-{target.replace('darwin', 'osx')}.sublime-package"
+            files[dest] = incoming / name
+        classifier = target.replace("darwin", "mac").replace("x64", "x86_64")
+        plugin = ROOT / "editors/jetbrains/build/distributions" / f"gitective-{VERSION}-{classifier}.zip"
+        check_plugin(plugin, target, native / target / "bin" / engine_name(target))
+        files[archive("jetbrains", target)] = plugin
+    out.mkdir(parents=True, exist_ok=True)
+    if any(out.iterdir()):
+        raise ValueError(f"Expected an empty release directory: {out}")
+    for name, path in files.items():
+        shutil.copyfile(path, out / name)
+    sums = "".join(f"{digest(out / name)}  {name}\n" for name in sorted(files))
+    (out / "SHA256SUMS").write_bytes(sums.encode("ascii"))
+    print(f"{len(files)} verified packages. SHA256SUMS digest: {digest(out / 'SHA256SUMS')}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["stage", "bundle"])
+    parser.add_argument("--dist", type=Path, default=ROOT / "dist")
+    args = parser.parse_args()
+    inputs, native = args.dist / "incoming", args.dist / "native"
+    if args.command == "stage":
+        stage(inputs, native)
+    else:
+        bundle_release(inputs, native, args.dist / "release")

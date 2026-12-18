@@ -94,18 +94,18 @@ Inline Blame.
 
 ## Other editors
 
-These experimental integrations run locally on demand. The platform packages include the Git helper and require Git on your PATH. See the [setup guide](editors/SETUP.md) to build and install them.
+Build these experimental integrations locally with the [setup guide](editors/SETUP.md). Each package includes a helper for its operating system and processor. Queries run on demand and require Git on your PATH.
 
-| Editor       | How to use it                                                           | Unsaved text             |
-| ------------ | ----------------------------------------------------------------------- | ------------------------ |
-| Neovim       | `:GitectiveInline` or a scrollable popup                                | Included in line queries |
-| JetBrains    | **Gitective** in the editor context menu, inline blame and native diffs | Included in line queries |
-| Sublime Text | **Gitective** in the command palette or context menu                    | Included in line queries |
-| Zed          | Run `task: spawn` or inspect a Git Graph commit                         | Uses the saved file      |
+| Editor                                    | How to use it                                                           | Unsaved text             |
+| ----------------------------------------- | ----------------------------------------------------------------------- | ------------------------ |
+| [Neovim](editors/neovim/README.md)        | `:GitectiveInline` or a scrollable popup                                | Included in line queries |
+| [JetBrains](editors/jetbrains/README.md)  | **Gitective** in the editor context menu, inline blame and native diffs | Included in line queries |
+| [Sublime Text](editors/sublime/README.md) | **Gitective** in the command palette or context menu                    | Included in line queries |
+| [Zed](editors/zed/README.md)              | Run `task: spawn` or inspect a Git Graph commit                         | Uses the saved file      |
 
 ## Privacy
 
-Git runs locally. Gitective collects no telemetry. With avatars enabled, moving the cursor can
+Git runs locally. Gitective collects no telemetry. In VS Code, with avatars enabled, moving the cursor can
 trigger an avatar request for the status bar tooltip before you hover. Gitective may look up
 the repository and commit on GitHub using an existing VS Code session. GitHub noreply addresses
 use the account ID or login. Gravatar receives a SHA-256 hash of the normalized email address.

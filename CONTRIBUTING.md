@@ -34,7 +34,7 @@ each change.
 - Every git invocation passes an argument array and validates shas and paths first.
 - Hover markdown escapes all commit-derived text; command links only use the whitelist.
 - Add a setting only if you can name who turns it off.
-- No telemetry. Network only for avatars, and `gitective.hover.avatars` turns that off.
+- No telemetry. Git queries stay local. VS Code avatars respect `gitective.hover.avatars`. Neovim downloads a CLI only on an explicit install.
 
 ## Checks
 
@@ -48,3 +48,15 @@ bun run package    # vsix
 
 All five must pass before a PR. For changes to the shared Git code, also run `bun run build:cli` and the
 [editor checks](editors/SETUP.md). Commit messages are one line.
+
+## Distribution
+
+Run `python3 -B scripts/marketplace.py` to prepare the proposed GitHub metadata, JetBrains listing fields and Package Control entry in `dist/listings`. The Package Control entry uses GitHub release assets and belongs in the channel’s `repository/g.json`. The first JetBrains upload is manual. Add the vendor’s verified contact details in Marketplace.
+
+**Prepare release** runs manually. Its default builds five native targets and a VSIX without publishing. Creating a GitHub release requires an existing matching tag, a changelog heading with the released version, the publish checkbox and the same tag typed into the confirmation field. Public releases omit JetBrains packages unless `include_jetbrains` is selected and every platform ZIP passes Plugin Verifier. Protect the `github-release` environment with required reviewers.
+
+**Publish one channel** verifies the published assets against the SHA-256 digest of `SHA256SUMS` printed by the preparation run. Select the same tag. The default `verify` action performs no upload. Protect each channel environment with required reviewers and restrict deployments to release tags.
+
+- Configure each registry’s trusted publisher for `publish.yml` and the matching `vscode` or `open-vsx` environment. Only this job requests an OIDC token.
+- The `jetbrains` environment uses `JETBRAINS_TOKEN` for subsequent updates. Choose one platform per run. Verify an exact archive locally with `gradle -p editors/jetbrains -PverifyArchive=/absolute/path/to/plugin.zip verifyPlugin`. A missing dependency blocks the upload.
+- The `neovim` environment uses `NEOVIM_TOKEN` with write access only to the dedicated `gitective.nvim` repository. Initialize its `main` branch before syncing. The generated checkout includes the CLI digests for that tag.

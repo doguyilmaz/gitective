@@ -41,11 +41,11 @@ Lines start at 1. For a line query, `--stdin` reads the complete buffer in the f
 
 ## Zed
 
-Extract the archive and put its `bin` directory on your login shell’s PATH. Open `zed: open tasks` and merge the entries from [tasks.json](zed/tasks.json) into your global tasks. The task tagged `git-command` adds **Inspect commit** to the Git Graph context menu and requires global installation. The four file tasks can also live in `.zed/tasks.json`. Select a saved file, run `task: spawn` and search for Gitective. Blame, commit details, line history and file history appear in the task terminal. Tasks leave buffers unsaved, so save edits that move lines before querying them.
+Extract the archive and run `python3 install.py` inside the extracted `gitective` folder, or add its `bin` directory to your login shell’s PATH. See [installation options](zed/README.md). Open `zed: open tasks` and merge the entries from [tasks.json](zed/tasks.json) into your global tasks. The task tagged `git-command` adds **Inspect commit** to the Git Graph context menu and requires global installation. The four file tasks can also live in `.zed/tasks.json`. Select a saved file, run `task: spawn` and search for Gitective. Blame, commit details, line history and file history appear in the task terminal. Tasks leave buffers unsaved, so save edits that move lines before querying them.
 
 ## Neovim
 
-Use Neovim 0.10.0 or later. Extract the archive under `<stdpath("data")>/site/pack/plugins/start/` so that the plugin is in `gitective.nvim/`. Restart Neovim. For lazy.nvim, point `dir` to the extracted folder instead.
+Use Neovim 0.10.0 or later. The [plugin-manager build](neovim/README.md) provides `:GitectiveInstall`. For offline installation, use the platform ZIP. Extract the archive under `<stdpath("data")>/site/pack/plugins/start/` so that the plugin is in `gitective.nvim/`. Restart Neovim. For lazy.nvim, point `dir` to the extracted folder instead.
 
 ```lua
 {
@@ -74,7 +74,7 @@ In `Packages/User/Gitective.sublime-settings` set `inline_format` to a template 
 
 ## JetBrains
 
-Build the standalone executable first. Set `IDEA_HOME` to the IntelliJ Platform installation directory containing `lib` and `plugins` (the app's `Contents` directory on macOS). Use platform build 261 or later and set `JAVA_HOME` to a JDK 21 installation. Use Gradle 9.0.0 or later.
+Build the standalone executable first. Set `IDEA_HOME` to the IntelliJ Platform installation directory containing `lib` and `plugins` (the app's `Contents` directory on macOS). Use platform build 261 or later and set `JAVA_HOME` to a JDK 21 installation. Use Gradle 9.8.1. Without `IDEA_HOME`, Gradle downloads the pinned IntelliJ IDEA SDK.
 
 ```sh
 gradle -p editors/jetbrains buildPlugin verifyPlugin
