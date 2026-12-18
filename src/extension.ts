@@ -1,5 +1,7 @@
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import * as vscode from "vscode";
+import { AvatarService } from "./avatarService";
 import { AvatarDiskCache } from "./avatarCache";
 import { nudgeBuiltinBlame } from "./builtinBlame";
 import { registerCommands } from "./commands";
@@ -9,7 +11,7 @@ import { RepoResolver } from "./git/repository";
 import { runGit } from "./git/run";
 import { GitWatcher } from "./gitWatcher";
 import { log } from "./log";
-import { getConfig } from "./config";
+import { getConfig, invalidateConfig } from "./config";
 import { BLAMEABLE_SCHEMES } from "./docContext";
 import { BlameHud } from "./providers/blameHud";
 import {
@@ -26,16 +28,23 @@ import { REV_SCHEME } from "./uris";
 export function activate(context: vscode.ExtensionContext): void {
   const hudRef: { current?: BlameHud } = {};
   const blame = new BlameService();
-  const watcher = new GitWatcher((root) => {
+  const remotes = new RemoteResolver();
+  const watcher = new GitWatcher((root, configChanged) => {
+    if (configChanged) {
+      remotes.invalidate();
+      services.resolver.invalidate();
+    }
     blame.invalidateRepo(root);
     hudRef.current?.refresh();
   });
   const services: Services = {
     resolver: new RepoResolver((info) => watcher.watch(info.root)),
     blame,
-    remotes: new RemoteResolver(),
-    avatarCache: new AvatarDiskCache(join(context.globalStorageUri.fsPath, "avatars")),
-    globalState: context.globalState,
+    remotes,
+    avatars: new AvatarService(
+      remotes,
+      new AvatarDiskCache(join(context.globalStorageUri.fsPath, "avatars")),
+    ),
   };
   const applyBlameOptions = () => {
     const cfg = getConfig();
@@ -51,6 +60,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     hud,
     watcher,
+    new vscode.Disposable(() => blame.clear()),
     vscode.workspace.registerTextDocumentContentProvider(REV_SCHEME, new RevisionContentProvider()),
     vscode.workspace.registerTextDocumentContentProvider(
       COMMIT_SCHEME,
@@ -74,6 +84,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ...registerCommands(services),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (!event.affectsConfiguration("gitective")) return;
+      invalidateConfig();
       if (event.affectsConfiguration("gitective.blame")) applyBlameOptions();
       hud.refresh();
     }),
@@ -89,7 +100,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
 async function checkGitAvailable(): Promise<void> {
   try {
-    await runGit(["--version"], { cwd: "/" });
+    await runGit(["--version"], { cwd: tmpdir() });
   } catch (error) {
     log().error(`git unavailable: ${error instanceof Error ? error.message : String(error)}`);
     void vscode.window.showWarningMessage("Gitective needs git on your PATH to work.");

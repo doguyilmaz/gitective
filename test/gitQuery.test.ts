@@ -23,6 +23,14 @@ describe("parseGitQuery", () => {
     });
   });
 
+  test("accepts full SHA-256 refs and rejects unsupported lengths before blame", () => {
+    const query = (n: number) =>
+      parseGitQuery(JSON.stringify({ path: "/r/a", ref: "b".repeat(n) }));
+    expect(query(64)?.ref.kind).toBe("revision");
+    expect(query(41)).toBeUndefined();
+    expect(query(63)).toBeUndefined();
+  });
+
   test("garbage and unknown refs are rejected", () => {
     expect(parseGitQuery("nope")).toBeUndefined();
     expect(parseGitQuery(JSON.stringify({ path: 1, ref: "" }))).toBeUndefined();

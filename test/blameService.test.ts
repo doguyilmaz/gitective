@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { UNCOMMITTED_SHA } from "../src/core/blame";
+import { lineBlameAt, UNCOMMITTED_SHA } from "../src/core/blame";
+import * as runner from "../src/git/run";
 import { BlameService } from "../src/git/blameService";
 import { commitFile, makeRepo } from "./helpers";
 
@@ -33,23 +34,47 @@ function req(repo: string, overrides: Partial<Parameters<BlameService["getBlame"
 }
 
 describe("BlameService working blame", () => {
+  test("reads saved bytes directly and distinguishes them from the same version in memory", async () => {
+    const repo = await makeRepo();
+    const sha = await commitFile(repo, FILE, "\uFEFFone\ntwo\n", "bom");
+    const service = new BlameService();
+    const disk = await service.getBlame(req(repo));
+    expect(lineBlameAt(disk!, 1)?.commit.sha).toBe(sha);
+    const buffer = await service.getBlame(
+      req(repo, { contents: () => "one\nchanged\n", restoreBOM: true }),
+    );
+    expect(lineBlameAt(buffer!, 1)?.commit.sha).toBe(sha);
+    expect(lineBlameAt(buffer!, 2)?.commit.isUncommitted).toBe(true);
+    expect(lineBlameAt((await service.getBlame(req(repo)))!, 2)?.commit.sha).toBe(sha);
+  });
+
   test("blames committed contents", async () => {
     const { repo, sha1, sha2 } = await repoWithHistory();
     const contents = await readFile(join(repo, FILE), "utf8");
     const blame = await new BlameService().getBlame(req(repo, { contents: () => contents }));
     expect(blame).toBeDefined();
-    expect(blame?.lines.map((l) => l.sha)).toEqual([sha1, sha2, sha1]);
-    expect(blame?.commits.get(sha2)?.author).toBe("Bob");
-    expect(blame?.commits.get(sha2)?.summary).toBe("second");
+    expect([1, 2, 3].map((n) => lineBlameAt(blame!, n)?.line.sha)).toEqual([sha1, sha2, sha1]);
+    expect(lineBlameAt(blame!, 2)?.commit?.author).toBe("Bob");
+    expect(lineBlameAt(blame!, 2)?.commit?.summary).toBe("second");
   });
 
   test("dirty buffer lines show as uncommitted, rest keep their commits", async () => {
     const { repo, sha1 } = await repoWithHistory();
     const dirty = "line one\nline two CHANGED\nline three EDITED\n";
     const blame = await new BlameService().getBlame(req(repo, { contents: () => dirty }));
-    expect(blame?.lines[2]?.sha).toBe(UNCOMMITTED_SHA);
-    expect(blame?.lines[0]?.sha).toBe(sha1);
-    expect(blame?.commits.get(UNCOMMITTED_SHA)?.isUncommitted).toBe(true);
+    expect(lineBlameAt(blame!, 3)?.line.sha).toBe(UNCOMMITTED_SHA);
+    expect(lineBlameAt(blame!, 1)?.line.sha).toBe(sha1);
+    expect(lineBlameAt(blame!, 3)?.commit?.isUncommitted).toBe(true);
+  });
+
+  test("SHA-256 repositories preserve committed and dirty line identities", async () => {
+    const repo = await makeRepo("sha256");
+    const sha = await commitFile(repo, FILE, V1, "first");
+    const blame = await new BlameService().getBlame(req(repo, { contents: () => V2 }));
+    expect(sha).toHaveLength(64);
+    expect(lineBlameAt(blame!, 1)?.line.sha).toBe(sha);
+    expect(lineBlameAt(blame!, 2)?.commit.isUncommitted).toBe(true);
+    expect(lineBlameAt(blame!, 3)?.line.origLine).toBe(3);
   });
 
   test("untracked file yields undefined", async () => {
@@ -72,9 +97,11 @@ describe("BlameService revision blame", () => {
   test("blames the file as of an old revision", async () => {
     const { repo, sha1 } = await repoWithHistory();
     const blame = await new BlameService().getBlame(req(repo, { sha: sha1 }));
-    expect(blame?.lines).toHaveLength(3);
-    expect(new Set(blame?.lines.map((l) => l.sha))).toEqual(new Set([sha1]));
-    expect(blame?.commits.get(sha1)?.author).toBe("Alice");
+    expect(blame).toHaveLength(1);
+    expect(new Set([1, 2, 3].map((n) => lineBlameAt(blame!, n)?.line.sha))).toEqual(
+      new Set([sha1]),
+    );
+    expect(lineBlameAt(blame!, 1)?.commit?.author).toBe("Alice");
   });
 
   test("rejects an invalid sha", async () => {
@@ -84,6 +111,41 @@ describe("BlameService revision blame", () => {
 });
 
 describe("BlameService caching", () => {
+  test("HEAD uses a single blame and follows repository invalidation", async () => {
+    const { repo, sha2 } = await repoWithHistory();
+    const service = new BlameService();
+    const request = req(repo, { sha: "HEAD" });
+    const first = service.getBlame(request);
+    expect(lineBlameAt((await first)!, 2)?.commit.sha).toBe(sha2);
+    expect(service.getBlame(request)).toBe(first);
+    const next = await commitFile(repo, FILE, V1, "update");
+    service.invalidateRepo(repo);
+    expect(lineBlameAt((await service.getBlame(request))!, 2)?.commit.sha).toBe(next);
+  });
+
+  test("timeouts suppress repeat calls until expiry and never block a new version", async () => {
+    const { repo, sha1 } = await repoWithHistory();
+    const service = new BlameService();
+    const request = req(repo, { sha: sha1 });
+    const timeout = new runner.GitError("timed out", -1, "", true);
+    const run = spyOn(runner, "runGit").mockRejectedValueOnce(timeout);
+    const now = spyOn(Date, "now").mockReturnValue(1000);
+    try {
+      expect(await service.getBlame(request)).toBeUndefined();
+      expect(await service.getBlame(request)).toBeUndefined();
+      expect(run).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(32000);
+      expect(await service.getBlame(request)).toBeDefined();
+      run.mockRejectedValueOnce(timeout);
+      expect(await service.getBlame({ ...request, version: 2 })).toBeUndefined();
+      expect(await service.getBlame({ ...request, version: 3 })).toBeDefined();
+      expect(run).toHaveBeenCalledTimes(4);
+    } finally {
+      now.mockRestore();
+      run.mockRestore();
+    }
+  });
+
   test("same key and version reuse the result", async () => {
     const { repo } = await repoWithHistory();
     const service = new BlameService();
@@ -112,10 +174,48 @@ describe("BlameService caching", () => {
     expect(second).not.toBe(first!);
   });
 
+  test("an obsolete request cannot evict the newer revision", async () => {
+    const { repo, sha1, sha2 } = await repoWithHistory();
+    const service = new BlameService();
+    const old = service.getBlame(req(repo, { sha: sha1 }));
+    const current = service.getBlame(req(repo, { sha: sha2 }));
+    expect(await old).toBeUndefined();
+    expect(service.getBlame(req(repo, { sha: sha2 }))).toBe(current);
+    expect(lineBlameAt((await current)!, 2)?.commit.sha).toBe(sha2);
+  });
+
+  test("dropping a cache entry leaves existing consumers intact", async () => {
+    const { repo, sha1 } = await repoWithHistory();
+    const service = new BlameService();
+    const request = req(repo, { sha: sha1 });
+    const pending = service.getBlame(request);
+    service.invalidateDoc(request.key);
+    const fresh = service.getBlame(request);
+    expect(pending).not.toBe(fresh);
+    expect(await pending).toEqual(await fresh);
+    expect(await pending).toBeDefined();
+  });
+
+  test("an oversized result remains reusable until a newer result replaces it", async () => {
+    const { repo, sha1 } = await repoWithHistory();
+    const service = new BlameService(1);
+    const first = req(repo, { key: "a", sha: sha1 });
+    const second = req(repo, { key: "b", sha: sha1 });
+    const pending = service.getBlame(first);
+    expect(await pending).toBeDefined();
+    expect(service.getBlame(first)).toBe(pending);
+    const next = service.getBlame(second);
+    expect(await next).toBeDefined();
+    expect(service.getBlame(second)).toBe(next);
+    const reloaded = service.getBlame(first);
+    expect(reloaded).not.toBe(pending);
+    expect(await reloaded).toEqual(await pending);
+  });
+
   test("oversized contents are refused", async () => {
     const { repo } = await repoWithHistory();
     const service = new BlameService();
-    const huge = "x".repeat(6 * 1024 * 1024);
+    const huge = "ç".repeat(3 * 1024 * 1024);
     expect(await service.getBlame(req(repo, { contents: () => huge }))).toBeUndefined();
   });
 });
@@ -149,8 +249,8 @@ describe("BlameService options", () => {
       relPath: WS_FILE,
       contents: () => contents,
     };
-    expect((await plain.getBlame(req))?.lines[1]?.sha).toBe(reformat);
-    expect((await withWs.getBlame(req))?.lines[1]?.sha).toBe(original);
+    expect(lineBlameAt((await plain.getBlame(req))!, 2)?.line.sha).toBe(reformat);
+    expect(lineBlameAt((await withWs.getBlame(req))!, 2)?.line.sha).toBe(original);
   });
 
   test(".git-blame-ignore-revs is honored and a broken one is tolerated", async () => {
@@ -165,9 +265,9 @@ describe("BlameService options", () => {
     };
     const { writeFile } = await import("node:fs/promises");
     await writeFile(join(repo, ".git-blame-ignore-revs"), `${reformat}\n`);
-    expect((await new BlameService().getBlame(req))?.lines[1]?.sha).toBe(original);
+    expect(lineBlameAt((await new BlameService().getBlame(req))!, 2)?.line.sha).toBe(original);
     await writeFile(join(repo, ".git-blame-ignore-revs"), "not-a-sha\n");
-    expect((await new BlameService().getBlame(req))?.lines[1]?.sha).toBe(reformat);
+    expect(lineBlameAt((await new BlameService().getBlame(req))!, 2)?.line.sha).toBe(reformat);
   });
 
   test("configure clears the cache only when options change", async () => {

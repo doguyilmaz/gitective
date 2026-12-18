@@ -23,10 +23,14 @@ export interface BlameLine {
   origLine: number;
 }
 
-export interface FileBlame {
-  commits: Map<string, BlameCommit>;
-  lines: BlameLine[];
+interface BlameRange {
+  start: number;
+  count: number;
+  origStart: number;
+  commit: BlameCommit;
 }
+
+export type FileBlame = BlameRange[];
 
 export interface LineBlame {
   line: BlameLine;
@@ -34,14 +38,23 @@ export interface LineBlame {
 }
 
 export function lineBlameAt(blame: FileBlame, line: number): LineBlame | undefined {
-  const direct = blame.lines[line - 1];
-  const entry = direct?.line === line ? direct : blame.lines.find((l) => l.line === line);
-  if (!entry) return undefined;
-  const commit = blame.commits.get(entry.sha);
-  return commit ? { line: entry, commit } : undefined;
+  let low = 0;
+  let high = blame.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const range = blame[mid]!;
+    if (line < range.start) high = mid;
+    else if (line >= range.start + range.count) low = mid + 1;
+    else
+      return {
+        line: { line, sha: range.commit.sha, origLine: range.origStart + line - range.start },
+        commit: range.commit,
+      };
+  }
+  return undefined;
 }
 
-const ENTRY_RE = /^([0-9a-f]{40}(?:[0-9a-f]{24})?) (\d+) (\d+)(?: \d+)?$/;
+const ENTRY_RE = /^([0-9a-f]{40}(?:[0-9a-f]{24})?) (\d+) (\d+) (\d+)$/;
 
 const SIMPLE_ESCAPES: Record<string, number> = {
   "\\": 0x5c,
@@ -77,8 +90,9 @@ export function unquotePath(raw: string): string {
         continue;
       }
     }
-    bytes.push(...encoder.encode(inner[i] as string));
-    i += 1;
+    const char = String.fromCodePoint(inner.codePointAt(i)!);
+    bytes.push(...encoder.encode(char));
+    i += char.length;
   }
   return new TextDecoder().decode(new Uint8Array(bytes));
 }
@@ -96,40 +110,42 @@ function newCommit(sha: string): BlameCommit {
   };
 }
 
-export function parsePorcelain(output: string): FileBlame {
+// Incremental blame emits disjoint ranges in commit order, terminated by filename.
+export function parseIncremental(output: string): FileBlame {
   const commits = new Map<string, BlameCommit>();
-  const lines: BlameLine[] = [];
-  let current: { commit: BlameCommit; origLine: number; finalLine: number } | undefined;
+  const ranges: FileBlame = [];
+  // Git repeats paths for every range. Decode escaped UTF-8 only once per path.
+  const paths = new Map<string, string>();
+  function decodePath(raw: string): string {
+    if (!raw.startsWith('"')) return raw;
+    const cached = paths.get(raw);
+    if (cached !== undefined) return cached;
+    const decoded = unquotePath(raw);
+    paths.set(raw, decoded);
+    return decoded;
+  }
 
-  for (const raw of output.split("\n")) {
-    if (raw.startsWith("\t")) {
-      if (current) {
-        lines.push({
-          line: current.finalLine,
-          sha: current.commit.sha,
-          origLine: current.origLine,
-        });
-      }
-      continue;
-    }
+  let current: BlameRange | undefined;
+  let previous: BlameCommit["previous"];
 
-    const entry = ENTRY_RE.exec(raw);
-    if (entry) {
-      const sha = entry[1] as string;
-      let commit = commits.get(sha);
-      if (!commit) {
-        commit = newCommit(sha);
-        commits.set(sha, commit);
-      }
+  for (let start = 0; start < output.length;) {
+    const end = output.indexOf("\n", start);
+    const raw = end === -1 ? output.slice(start) : output.slice(start, end);
+    start = end === -1 ? output.length : end + 1;
+    if (!current) {
+      const entry = ENTRY_RE.exec(raw);
+      if (!entry) continue;
+      const sha = entry[1]!;
+      const commit = commits.get(sha) ?? newCommit(sha);
       current = {
         commit,
-        origLine: Number(entry[2]),
-        finalLine: Number(entry[3]),
+        origStart: Number(entry[2]),
+        start: Number(entry[3]),
+        count: Number(entry[4]),
       };
       continue;
     }
 
-    if (!current) continue;
     const commit = current.commit;
     const space = raw.indexOf(" ");
     const key = space === -1 ? raw : raw.slice(0, space);
@@ -154,18 +170,33 @@ export function parsePorcelain(output: string): FileBlame {
       case "previous": {
         const shaEnd = value.indexOf(" ");
         if (shaEnd > 0) {
-          commit.previous = {
+          previous = {
             sha: value.slice(0, shaEnd),
-            path: unquotePath(value.slice(shaEnd + 1)),
+            path: decodePath(value.slice(shaEnd + 1)),
           };
         }
         break;
       }
-      case "filename":
-        commit.filename = unquotePath(value);
+      case "filename": {
+        const filename = decodePath(value);
+        if (!commits.has(commit.sha)) {
+          commit.filename = filename;
+          commit.previous = previous;
+          commits.set(commit.sha, commit);
+        } else if (
+          commit.filename !== filename ||
+          previous?.sha !== commit.previous?.sha ||
+          previous?.path !== commit.previous?.path
+        ) {
+          current.commit = { ...commit, filename, previous };
+        }
+        previous = undefined;
+        ranges.push(current);
+        current = undefined;
         break;
+      }
     }
   }
 
-  return { commits, lines };
+  return ranges.sort((a, b) => a.start - b.start);
 }

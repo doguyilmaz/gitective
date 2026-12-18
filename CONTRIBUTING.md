@@ -6,6 +6,8 @@ an account are out of scope.
 
 ## Setup
 
+Use Node.js 24.24.0 and Bun 1.4.5. Set `VSCODE_VERSION=1.85.0` to test the minimum supported host.
+
 ```sh
 bun install
 bun run watch      # rebuild on save
@@ -18,7 +20,8 @@ each change.
 
 - `src/core/` — pure logic, no `vscode` import, every module has a bun test.
 - `src/git/` — the only place git is spawned (`execFile`, argument arrays, never a shell).
-- `src/hover/` — pure markdown builder for the hover cards.
+- `src/cli/` and `editors/` — [optional editor integrations](editors/SETUP.md) using the shared Git code.
+- `src/hover/` — hover data, avatar selection and Markdown rendering.
 - `src/providers/` — decorations, hovers, status bar, revision and commit documents.
 - `src/commands/` — QuickPicks and command handlers; `commitMenu.ts` is the hub.
 
@@ -39,4 +42,5 @@ bun run test:vsc   # real VS Code host
 bun run package    # vsix
 ```
 
-All five must pass before a PR. Commit messages are one line.
+All five must pass before a PR. For changes to the shared Git code, also run `bun run build:cli` and the
+[editor checks](editors/SETUP.md). Commit messages are one line.

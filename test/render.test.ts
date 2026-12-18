@@ -56,5 +56,6 @@ describe("templateValuesFor", () => {
     expect(values.author).toBe("You");
     expect(values.message).toBe("Uncommitted changes");
     expect(values.sha).toBe("working");
+    expect(values.authorEmail).toBe("");
   });
 });

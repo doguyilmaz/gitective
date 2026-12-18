@@ -1,0 +1,144 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { build } from "esbuild";
+import tasks from "../editors/zed/tasks.json";
+import { version } from "../package.json";
+import { commitFile, git, makeRepo, tempDir } from "./helpers";
+
+const output = await tempDir();
+const cli = join(output, "cli.cjs");
+const file = "-new [ç] file.txt";
+const repo = await makeRepo();
+const old = "old name.txt";
+const contents = "first\nsecond\nthird\nfourth\n";
+let original: string;
+let latest: string;
+
+beforeAll(async () => {
+  await build({
+    entryPoints: ["src/cli/main.ts"],
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    outfile: cli,
+  });
+  original = await commitFile(repo, old, contents, "original");
+  await git(repo, "mv", "--", old, file);
+  await git(repo, "commit", "-qm", "renamed");
+  latest = await commitFile(repo, file, "changed\nsecond\nthird\nfourth\n", "edit");
+});
+
+function run(args: string[], input?: string, env: Record<string, string> = {}) {
+  const result = spawnSync("node", [cli, ...args], {
+    cwd: repo,
+    encoding: "utf8",
+    input,
+    timeout: 10000,
+    env: { ...process.env, ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
+  });
+  if (result.error) throw result.error;
+  return result;
+}
+
+function json(...args: string[]) {
+  const result = run(["--json", ...args]);
+  expect(result.status).toBe(0);
+  return JSON.parse(result.stdout);
+}
+
+describe("standalone CLI", () => {
+  test("keeps the package version and runs without VS Code", () => {
+    expect(run(["--version"]).stdout.trim()).toBe(version);
+    expect(run(["--help"]).stdout).toContain("history FILE");
+  });
+  test("returns historical paths and honors the editor template", () => {
+    const { commit, line } = json("blame", "--", file, "2");
+    expect(commit.filename).toBe(old);
+    expect(commit.sha).toBe(original);
+    expect(line.origLine).toBe(2);
+    expect(run(["blame", "--format", "${sha} ${message}", "--", file, "1"]).stdout).toBe(
+      latest.slice(0, 7) + " edit\n",
+    );
+  });
+  test("line history follows blame while file history includes renames", () => {
+    expect(json("history", "--", file, "2")[0].sha).toBe(original);
+    expect(json("history", "--", file).map((r: { subject: string }) => r.subject)).toEqual([
+      "edit",
+      "renamed",
+      "original",
+    ]);
+  });
+  test("inspects by line or by SHA and exposes short stats", () => {
+    const byLine = json("inspect", "--", file, "1");
+    expect(byLine).toEqual(json("inspect", latest));
+    expect(byLine.stat).toEqual({ files: 1, insertions: 1, deletions: 1 });
+  });
+  test("reads unsaved text without modifying the file", async () => {
+    const saved = await readFile(join(repo, file), "utf8");
+    const result = run(["blame", "--stdin", "--json", "--", file, "1"], "local\n" + saved);
+    expect(JSON.parse(result.stdout).commit.isUncommitted).toBe(true);
+    const shifted = run(["history", "--stdin", "--json", "--", file, "3"], "local\n" + saved);
+    expect(JSON.parse(shifted.stdout)[0].sha).toBe(original);
+    expect(run(["inspect", "--stdin", "--", file, "1"], "local\n" + saved).status).toBe(1);
+    expect(await readFile(join(repo, file), "utf8")).toBe(saved);
+  });
+  test("invalid inputs produce a non-zero exit and no partial output", () => {
+    for (const args of [
+      ["inspect", "--", "--help"],
+      ["blame", "--", file, "0"],
+      ["blame", "--", file, "99"],
+      ["history", "--", file, "1.5"],
+      ["inspect", "HEAD~1"],
+      ["blame", "--json", "--format", "x", "--", file, "1"],
+    ]) {
+      const result = run(args);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toStartWith("Gitective:");
+    }
+  });
+  test("Zed tasks keep paths out of the shell and use the saved cursor line", () => {
+    expect(tasks).toHaveLength(4);
+    for (const task of tasks) {
+      expect(task.command).toBe("gitective");
+      expect(task.save).toBe("none");
+      expect(task.args.join(" ")).not.toContain("$");
+      const result = run(task.args, undefined, { ZED_FILE: join(repo, file), ZED_ROW: "2" });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("original");
+      expect(result.stdout.includes("renamed")).toBe(task.label.endsWith("File history"));
+    }
+    expect(run(["history", "--zed=line"], undefined, { ZED_FILE: file, ZED_ROW: "" }).status).toBe(
+      1,
+    );
+  });
+  test("distinguishes missing files and directories from untracked files", async () => {
+    expect(run(["blame", "missing.txt", "1"]).stderr).toContain("File not found");
+    await writeFile(join(repo, "untracked.txt"), "line\n");
+    expect(run(["blame", "untracked.txt", "1"]).stderr).toContain("tracked");
+    expect(run(["blame", ".", "1"]).stderr).toContain("Expected a file");
+  });
+  test.skipIf(process.platform === "win32")(
+    "POSIX filenames can start with a letter and colon",
+    async () => {
+      const id = await commitFile(repo, "a:b.txt", "line\n", "colon");
+      expect(json("blame", "a:b.txt", "1").commit.sha).toBe(id);
+      expect(json("history", "a:b.txt", "1")[0].sha).toBe(id);
+      expect(json("history", "a:b.txt")[0].sha).toBe(id);
+    },
+  );
+  test("terminal escape sequences in commit text are inert", async () => {
+    const other = await commitFile(
+      repo,
+      "unsafe.txt",
+      "text\n",
+      "test \x1b[31mred\x1b[0m\u202eabc",
+    );
+    expect(run(["inspect", other]).stdout).not.toContain("\x1b");
+    expect(run(["inspect", other]).stdout).not.toContain("\u202e");
+    expect(run(["inspect", other, "--json"]).stdout).not.toContain("\u202e");
+    expect(json("inspect", other).message).toContain("\x1b[0m\u202eabc");
+  });
+});

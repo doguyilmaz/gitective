@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { commitFile, git, makeRepo } from "./helpers";
+import { lineLog } from "../src/git/lineLog";
 import { messageBody, parseLogRecords, parseNameStatus } from "../src/core/gitLog";
 
 const US = "\x1f";
@@ -73,4 +75,31 @@ describe("parseNameStatus", () => {
       { status: "R", path: "b.ts", oldPath: "á.ts" },
     ]);
   });
+});
+
+test("line history carries each historical path across renames and content edits", async () => {
+  const repo = await makeRepo();
+  const old = "eski ç.ts",
+    current = "new file.ts";
+  const initial = await commitFile(repo, old, "one\ntwo\nthree\nfour\nfive\n", "initial");
+  await git(repo, "mv", old, current);
+  const renamed = await commitFile(
+    repo,
+    current,
+    "first\ntwo\nthree\nfour\nfive\n",
+    "rename and edit",
+  );
+  const latest = await commitFile(
+    repo,
+    current,
+    "++ b/not-a-header\ntwo\nthree\nfour\nfive\n",
+    "later",
+  );
+  const records = await lineLog(repo, current, 1, latest);
+  expect(records.map((e) => e.sha)).toEqual([latest, renamed, initial]);
+  expect(records.map((e) => e.changes?.[0])).toEqual([
+    { status: "M", path: current },
+    { status: "R", path: current, oldPath: old },
+    { status: "A", path: old },
+  ]);
 });

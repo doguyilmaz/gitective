@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
+import type { Services } from "../services";
 import type { AvatarInfo } from "../avatarCache";
-import type { LineTarget } from "../commands/lineActions";
+import { targetFor } from "../commands/lineActions";
 import { getConfig } from "../config";
 import type { LineBlame } from "../core/blame";
 import { messageBody } from "../core/gitLog";
@@ -12,6 +13,7 @@ import type { DocContext } from "../docContext";
 import { GitError, runGit } from "../git/run";
 import { log } from "../log";
 import { commitUrl, hostLabel, type Remote } from "../core/remote";
+import { cardAvatar } from "./avatar";
 import { commandUri, type HoverModel } from "./render";
 
 export const TRUSTED_COMMANDS = [
@@ -34,23 +36,9 @@ export interface CommitInfo {
   signature?: Signature;
 }
 
-export function targetFor(ctx: DocContext, found: LineBlame): LineTarget {
-  return {
-    repoRoot: ctx.req.repoRoot,
-    relPath: found.commit.filename || ctx.req.relPath,
-    sha: found.commit.sha,
-    line: found.line.line,
-    origLine: found.line.origLine,
-    ...(found.commit.previous && {
-      previousSha: found.commit.previous.sha,
-      previousPath: found.commit.previous.path,
-    }),
-  };
-}
-
 // body, shortstat and signature status in one git call, cached per commit;
 // %G? shells out to gpg, which is why this is never done on the HUD path first
-export class CommitInfoCache {
+class CommitInfoCache {
   private readonly cache = new Map<string, Promise<CommitInfo>>();
 
   get(repoRoot: string, sha: string): Promise<CommitInfo> {
@@ -62,7 +50,9 @@ export class CommitInfoCache {
       { cwd: repoRoot },
     ).then(
       (out) => {
-        const [record = "", rest = ""] = out.split("\x1e");
+        const end = out.lastIndexOf("\x1e");
+        const record = out.slice(0, end);
+        const rest = out.slice(end + 1);
         const first = record.indexOf("\x1f");
         const second = record.indexOf("\x1f", first + 1);
         const third = record.indexOf("\x1f", second + 1);
@@ -91,9 +81,28 @@ export class CommitInfoCache {
   }
 }
 
-export const commitInfo = new CommitInfoCache();
+const commitInfo = new CommitInfoCache();
 
-export function modelFor(
+export async function detailsFor(
+  services: Services,
+  ctx: DocContext,
+  found: LineBlame,
+  avatars: boolean,
+): Promise<HoverModel> {
+  const { commit } = found;
+  const { repoRoot } = ctx.req;
+  const name = commit.isUncommitted ? (ctx.userName ?? "You") : commit.author;
+  const email = commit.isUncommitted ? (ctx.userEmail ?? "") : commit.authorEmail;
+  const ref = commit.isUncommitted ? undefined : { repoRoot, sha: commit.sha };
+  const [image, info, remote] = await Promise.all([
+    avatars ? cardAvatar(services.avatars.avatarFor(name, email, ref), name, email) : undefined,
+    commit.isUncommitted ? {} : commitInfo.get(repoRoot, commit.sha),
+    commit.isUncommitted ? undefined : services.remotes.remoteFor(repoRoot),
+  ]);
+  return modelFor(ctx, found, info, image, remote);
+}
+
+function modelFor(
   ctx: DocContext,
   found: LineBlame,
   info: CommitInfo,
@@ -109,14 +118,10 @@ export function modelFor(
     dateStyle: cfg.dateStyle,
   });
   return {
-    author: values.author,
+    ...values,
     authorUrl: avatar?.profileUrl,
     signature: info.signature && { status: info.signature.status, label: info.signature.label },
-    ago: values.ago,
-    date: values.date,
-    summary: found.commit.summary,
     body: info.body,
-    shortSha: shortSha(found.commit.sha),
     previousShortSha: target.previousSha ? shortSha(target.previousSha) : undefined,
     avatarSrc: avatar?.dataUri,
     isUncommitted: found.commit.isUncommitted,

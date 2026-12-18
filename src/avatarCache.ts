@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { isAvatarUri } from "./core/avatarResponse";
 import { join } from "node:path";
 
 const FRESH_MS = 7 * 24 * 60 * 60 * 1000;
@@ -15,11 +16,10 @@ export interface CachedAvatar {
 }
 
 function parseStored(text: string): AvatarInfo | undefined {
-  if (text.startsWith("data:image/")) return { dataUri: text };
+  if (isAvatarUri(text)) return { dataUri: text };
   try {
     const parsed = JSON.parse(text) as Record<string, unknown>;
-    if (typeof parsed.dataUri !== "string" || !parsed.dataUri.startsWith("data:image/"))
-      return undefined;
+    if (!isAvatarUri(parsed.dataUri)) return undefined;
     const profileUrl = parsed.profileUrl;
     return {
       dataUri: parsed.dataUri,

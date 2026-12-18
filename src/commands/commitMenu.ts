@@ -1,8 +1,12 @@
 import * as vscode from "vscode";
+import { getConfig } from "../config";
+import { templateValuesFor } from "../core/render";
+import { renderTemplate } from "../core/template";
+import { isSafeRelPath } from "../core/revUri";
 import { isUncommittedSha } from "../core/blame";
-import { LOG_FORMAT, parseLogRecords, type LogEntry } from "../core/gitLog";
+import { LOG_FORMAT, parseLogRecords, type FileChange, type LogEntry } from "../core/gitLog";
 import { commitUrl, hostLabel } from "../core/remote";
-import { isValidSha, shortSha } from "../core/sanitize";
+import { escapeCodicons, isValidSha, shortSha } from "../core/sanitize";
 import { parseShortStat, type ShortStat } from "../core/shortstat";
 import { formatAgo } from "../core/time";
 import {
@@ -31,6 +35,8 @@ export interface MenuContext {
   repoRoot: string;
   sha: string;
   relPath?: string;
+  workingPath?: string;
+  change?: FileChange;
   line?: number;
   target?: LineTarget;
 }
@@ -39,15 +45,36 @@ interface ActionItem extends vscode.QuickPickItem {
   run?: () => Promise<void> | void;
 }
 
+function isFileChange(value: unknown): value is FileChange {
+  if (!value || typeof value !== "object") return false;
+  const { status, path, oldPath } = value as Record<string, unknown>;
+  return (
+    typeof status === "string" &&
+    typeof path === "string" &&
+    isSafeRelPath(path) &&
+    (oldPath === undefined || (typeof oldPath === "string" && isSafeRelPath(oldPath)))
+  );
+}
+
 function isMenuContext(arg: unknown): arg is MenuContext {
   if (typeof arg !== "object" || arg === null) return false;
   const t = arg as Record<string, unknown>;
-  return typeof t.repoRoot === "string" && typeof t.sha === "string" && isValidSha(t.sha);
+  return (
+    typeof t.repoRoot === "string" &&
+    typeof t.sha === "string" &&
+    isValidSha(t.sha) &&
+    (t.relPath === undefined || (typeof t.relPath === "string" && isSafeRelPath(t.relPath))) &&
+    (t.workingPath === undefined ||
+      (typeof t.workingPath === "string" && isSafeRelPath(t.workingPath))) &&
+    (t.change === undefined || (isFileChange(t.change) && t.change.path === t.relPath)) &&
+    (t.target === undefined ||
+      (isLineTarget(t.target) && t.target.repoRoot === t.repoRoot && t.target.sha === t.sha))
+  );
 }
 
 async function resolveContext(services: Services, arg: unknown): Promise<MenuContext | undefined> {
-  if (isMenuContext(arg)) return arg;
-  const target = await resolveTarget(services, isLineTarget(arg) ? arg : undefined);
+  if (!isLineTarget(arg) && isMenuContext(arg)) return arg;
+  const target = await resolveTarget(services, arg);
   if (!target) return undefined;
   return {
     repoRoot: target.repoRoot,
@@ -67,7 +94,7 @@ async function commitDetails(
     { cwd: repoRoot },
   );
   const entry = parseLogRecords(out)[0];
-  return entry && { entry, stat: parseShortStat(out) };
+  return entry && { entry, stat: parseShortStat(out.slice(out.lastIndexOf("\x1e") + 1)) };
 }
 
 const separator = (label: string): ActionItem => ({
@@ -150,12 +177,25 @@ export async function commitMenu(services: Services, arg: unknown): Promise<void
   }
   const { entry, stat } = details;
   const short = shortSha(sha);
+  const cfg = getConfig();
+  const title = renderTemplate(
+    cfg.commitMenuFormat,
+    templateValuesFor(
+      { ...entry, summary: entry.subject, isUncommitted: false },
+      { maxLength: Number.MAX_SAFE_INTEGER, locale: vscode.env.language, dateStyle: cfg.dateStyle },
+    ),
+  );
   const inspect = () => openInspect(repoRoot, sha);
+  const fileTarget =
+    target ??
+    (relPath
+      ? { repoRoot, relPath, sha, line: 1, origLine: 1, workingPath: ctx.workingPath }
+      : undefined);
 
   const items: ActionItem[] = [
     {
-      label: entry.subject,
-      description: `${entry.author} · ${formatAgo(entry.authorTime)}`,
+      label: escapeCodicons(entry.subject),
+      description: `${escapeCodicons(entry.author)} · ${formatAgo(entry.authorTime)}`,
       run: inspect,
     },
     {
@@ -177,21 +217,21 @@ export async function commitMenu(services: Services, arg: unknown): Promise<void
             run: () =>
               target
                 ? compareWithPrevious(services, target)
-                : openDiffForChange(repoRoot, sha, { status: "M", path: relPath }),
+                : openDiffForChange(
+                    repoRoot,
+                    sha,
+                    ctx.change ?? { status: "M", path: relPath },
+                    ctx.workingPath,
+                  ),
           },
           {
             label: "Changes vs working tree",
             description: `${short} ↔ working`,
-            run: () =>
-              compareWithWorking(
-                services,
-                target ?? { repoRoot, relPath, sha, line: 1, origLine: 1 },
-              ),
+            run: () => compareWithWorking(services, fileTarget),
           },
           {
             label: `Open file @${short}`,
-            run: () =>
-              openAtRevision(services, target ?? { repoRoot, relPath, sha, line: 1, origLine: 1 }),
+            run: () => openAtRevision(services, fileTarget),
           },
         ]
       : []),
@@ -223,8 +263,7 @@ export async function commitMenu(services: Services, arg: unknown): Promise<void
           separator("History"),
           {
             label: "File history",
-            run: () =>
-              fileHistory(services, target ?? { repoRoot, relPath, sha, line: 1, origLine: 1 }),
+            run: () => fileHistory(services, fileTarget),
           },
           ...(ctx.line !== undefined && target
             ? [
@@ -319,7 +358,7 @@ export async function commitMenu(services: Services, arg: unknown): Promise<void
   ];
 
   const picked = await vscode.window.showQuickPick(items, {
-    title: `Commit ${short} · ${entry.subject}`,
+    title: escapeCodicons(title.replace(/[\r\n]+/g, " ")),
     placeHolder: "Type to filter actions",
     matchOnDescription: true,
   });
@@ -345,12 +384,6 @@ export async function openChangeInCommit(_services: Services, arg: unknown): Pro
   if (typeof arg !== "object" || arg === null) return;
   const { repoRoot, sha, change } = arg as Record<string, unknown>;
   if (typeof repoRoot !== "string" || typeof sha !== "string" || !isValidSha(sha)) return;
-  if (typeof change !== "object" || change === null) return;
-  const { status, path, oldPath } = change as Record<string, unknown>;
-  if (typeof status !== "string" || typeof path !== "string") return;
-  await openDiffForChange(repoRoot, sha, {
-    status,
-    path,
-    ...(typeof oldPath === "string" && { oldPath }),
-  });
+  if (!isFileChange(change)) return;
+  await openDiffForChange(repoRoot, sha, change);
 }

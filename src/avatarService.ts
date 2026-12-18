@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { readAvatar, readLimited } from "./core/avatarResponse";
 import { avatarDataUri } from "./core/avatar";
 import { avatarUrlCandidates, githubLoginFromEmail } from "./core/avatarUrl";
 import { isValidSha } from "./core/sanitize";
@@ -7,37 +8,33 @@ import type { AvatarDiskCache, AvatarInfo } from "./avatarCache";
 import type { RemoteResolver } from "./git/remotes";
 
 const FETCH_TIMEOUT_MS = 2500;
-const MAX_AVATAR_BYTES = 200 * 1024;
 const CACHE_LIMIT = 64;
 const AVATAR_SIZE = 64;
+const AVATAR_TTL_MS = 60 * 60_000;
 
 export interface CommitRef {
   repoRoot: string;
   sha: string;
 }
 
-async function fetchImageAsDataUri(url: string, token?: string): Promise<string | undefined> {
+// Distinguish a missing avatar from a temporary network failure.
+async function fetchImageAsDataUri(url: string): Promise<string | null | undefined> {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    redirect: "follow",
-    headers: {
-      "User-Agent": "gitective-vscode",
-      ...(token && { Authorization: `Bearer ${token}` }),
-    },
+    headers: { "User-Agent": "gitective-vscode" },
   });
-  if (!response.ok) return undefined;
-  const type = (response.headers.get("content-type") ?? "").split(";")[0] as string;
-  if (!type.startsWith("image/")) return undefined;
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length === 0 || bytes.length > MAX_AVATAR_BYTES) return undefined;
-  return `data:${type};base64,${bytes.toString("base64")}`;
+  if (response.status === 404) {
+    await response.body?.cancel();
+    return null;
+  }
+  return readAvatar(response);
 }
 
 const FAILURES_BEFORE_TRIP = 3;
 const TRIP_COOLDOWN_MS = 5 * 60 * 1000;
 
 export class AvatarService {
-  private readonly cache = new Map<string, Promise<AvatarInfo>>();
+  private readonly cache = new Map<string, { promise: Promise<AvatarInfo>; expires: number }>();
   private failures = 0;
   private trippedUntil = 0;
 
@@ -52,20 +49,24 @@ export class AvatarService {
 
   avatarFor(name: string, email: string, commit?: CommitRef): Promise<AvatarInfo> {
     const key = `${name}\n${email}`;
-    let cached = this.cache.get(key);
-    if (!cached) {
-      cached = this.resolve(name, email, commit).then((result) => {
-        if (!result.remote) this.cache.delete(key);
-        return result.info;
-      });
-      this.cache.set(key, cached);
-      while (this.cache.size > CACHE_LIMIT) {
-        const oldest = this.cache.keys().next().value;
-        if (oldest === undefined) break;
-        this.cache.delete(oldest);
-      }
-    }
-    return cached;
+    const cached = this.cache.get(key);
+    if (cached && cached.expires > Date.now()) return cached.promise;
+    const entry = {
+      expires: Infinity,
+      promise: this.resolve(name, email, commit).then(
+        (result) => {
+          entry.expires = Date.now() + result.ttl;
+          return result.info;
+        },
+        (error: unknown) => {
+          if (this.cache.get(key) === entry) this.cache.delete(key);
+          throw error;
+        },
+      ),
+    };
+    this.cache.set(key, entry);
+    if (this.cache.size > CACHE_LIMIT) this.cache.delete(this.cache.keys().next().value!);
+    return entry.promise;
   }
 
   // memory → fresh disk copy → network → stale disk copy → initials
@@ -73,31 +74,33 @@ export class AvatarService {
     name: string,
     email: string,
     commit?: CommitRef,
-  ): Promise<{ info: AvatarInfo; remote: boolean }> {
+  ): Promise<{ info: AvatarInfo; ttl: number }> {
     const diskKey = email || name;
     const stored = await this.disk.get(diskKey);
-    if (stored?.fresh) return { info: stored.info, remote: true };
-    if (!this.tripped) {
-      const fetched = await this.fetchRemote(email, commit);
-      if (fetched) {
-        void this.disk.set(diskKey, fetched);
-        return { info: fetched, remote: true };
-      }
+    if (stored?.fresh) return { info: stored.info, ttl: AVATAR_TTL_MS };
+    const fetched = this.tripped ? undefined : await this.fetchRemote(email, commit);
+    if (fetched) {
+      void this.disk.set(diskKey, fetched);
+      return { info: fetched, ttl: AVATAR_TTL_MS };
     }
     return {
       info: stored?.info ?? { dataUri: avatarDataUri(name, email) },
-      remote: false,
+      ttl: fetched === null ? AVATAR_TTL_MS : TRIP_COOLDOWN_MS,
     };
   }
 
-  private async fetchRemote(email: string, commit?: CommitRef): Promise<AvatarInfo | undefined> {
-    const fromApi = commit && (await this.fromGitHubApi(commit).catch(() => undefined));
-    if (fromApi) return fromApi;
+  private async fetchRemote(
+    email: string,
+    commit?: CommitRef,
+  ): Promise<AvatarInfo | null | undefined> {
     const login = githubLoginFromEmail(email);
+    const fromApi = !login && commit && (await this.fromGitHubApi(commit).catch(() => undefined));
+    if (fromApi) return fromApi;
     for (const url of avatarUrlCandidates(email, AVATAR_SIZE)) {
       if (this.tripped) break;
       try {
         const image = await fetchImageAsDataUri(url);
+        if (image === null) return null;
         if (image) {
           this.failures = 0;
           return { dataUri: image, ...(login && { profileUrl: `https://github.com/${login}` }) };
@@ -109,7 +112,7 @@ export class AvatarService {
     return undefined;
   }
 
-  // rate limits and offline machines: stop asking the network for the session
+  // Pause remote lookups on rate limits or repeated network failures.
   private trip(reason: string): void {
     if (this.tripped) return;
     this.trippedUntil = Date.now() + TRIP_COOLDOWN_MS;
@@ -140,6 +143,7 @@ export class AvatarService {
       `https://api.github.com/repos/${remote.owner}/${remote.repo}/commits/${commit.sha}`,
       {
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        redirect: "error",
         headers: {
           "User-Agent": "gitective-vscode",
           Accept: "application/vnd.github+json",
@@ -149,11 +153,11 @@ export class AvatarService {
     );
     if (response.status === 403 || response.status === 429) {
       this.trip(`github api ${response.status}`);
-      return undefined;
     }
-    if (!response.ok) return undefined;
+    const bytes = await readLimited(response, 1024 * 1024);
+    if (!bytes) return undefined;
     this.failures = 0;
-    const body = (await response.json()) as {
+    const body = JSON.parse(bytes.toString("utf8")) as {
       author?: { avatar_url?: string; html_url?: string } | null;
     };
     const avatarUrl = body.author?.avatar_url;

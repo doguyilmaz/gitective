@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0 (Unreleased)
+
+- Add an experimental local CLI with Zed tasks, a Neovim plugin and JetBrains actions. These are separate from the VS Code extension.
+- Preserve first-line blame for UTF-8 files with a byte order mark.
+- Resolve historical paths in line history and avoid skipping revisions when HEAD changed another file.
+- Reuse HEAD blame and pause retries for 30 seconds after a timeout.
+- Customize the editor hover, status bar tooltip and commit menu title. Hide the commit body in both cards.
+- Read blame in ranges, cancel outdated requests and reuse parsed diffs and avatars.
+- Follow renames in both directions in revision tabs and keep working comparisons on the current path.
+- Track the original line through edits.
+- Use SHA-256 for Gravatar, remove raw email lookups and show unknown signature trust with a neutral badge.
+
 ## 1.0.1
 
 - Marketplace listing refreshed: new README and keywords. No functional changes.

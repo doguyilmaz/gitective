@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
-import { isUncommittedSha, lineBlameAt } from "../core/blame";
+import { isUncommittedSha, lineBlameAt, type LineBlame } from "../core/blame";
 import { EMPTY_SHA, isSafeRelPath } from "../core/revUri";
 import { isValidSha, shortSha } from "../core/sanitize";
-import { contextForDocument } from "../docContext";
+import { contextForDocument, type DocContext } from "../docContext";
 import { runGit } from "../git/run";
 import type { Services } from "../services";
 import { toRevUri } from "../uris";
@@ -18,6 +18,7 @@ export interface LineTarget {
   origLine: number;
   previousSha?: string;
   previousPath?: string;
+  workingPath?: string;
 }
 
 export function isLineTarget(arg: unknown): arg is LineTarget {
@@ -29,8 +30,12 @@ export function isLineTarget(arg: unknown): arg is LineTarget {
     isSafeRelPath(t.relPath) &&
     typeof t.sha === "string" &&
     (isUncommittedSha(t.sha) || isValidSha(t.sha)) &&
-    typeof t.line === "number" &&
-    typeof t.origLine === "number" &&
+    Number.isSafeInteger(t.line) &&
+    Number(t.line) > 0 &&
+    Number.isSafeInteger(t.origLine) &&
+    Number(t.origLine) > 0 &&
+    (t.workingPath === undefined ||
+      (typeof t.workingPath === "string" && isSafeRelPath(t.workingPath))) &&
     (t.previousSha === undefined ||
       (typeof t.previousSha === "string" && isValidSha(t.previousSha))) &&
     (t.previousPath === undefined ||
@@ -42,18 +47,24 @@ export async function targetFromEditor(
   services: Services,
   editor: vscode.TextEditor,
 ): Promise<LineTarget | undefined> {
-  const ctx = await contextForDocument(editor.document, services.resolver);
-  if (!ctx) return undefined;
-  const blame = await services.blame.getBlame(ctx.req);
-  if (!blame) return undefined;
   const line = editor.selection.active.line + 1;
+  const version = editor.document.version;
+  const ctx = await contextForDocument(editor.document, services.resolver);
+  if (!ctx || version !== ctx.req.version) return undefined;
+  const blame = await services.blame.getBlame(ctx.req);
+  if (!blame || version !== editor.document.version) return undefined;
   const found = lineBlameAt(blame, line);
-  if (!found) return undefined;
+  return found && targetFor(ctx, found);
+}
+
+export function targetFor(ctx: DocContext, found: LineBlame): LineTarget {
+  const workingPath = ctx.workingPath ?? ctx.req.relPath;
   return {
     repoRoot: ctx.req.repoRoot,
     relPath: found.commit.filename || ctx.req.relPath,
     sha: found.commit.sha,
-    line,
+    line: found.line.line,
+    ...(found.commit.filename !== workingPath && { workingPath }),
     origLine: found.line.origLine,
     ...(found.commit.previous && {
       previousSha: found.commit.previous.sha,
@@ -122,10 +133,14 @@ export async function compareWithPrevious(services: Services, arg: unknown): Pro
     return;
   }
 
-  const left = target.previousSha
-    ? toRevUri({ repoRoot, sha: target.previousSha, relPath: target.previousPath ?? relPath })
-    : toRevUri({ repoRoot, sha: EMPTY_SHA, relPath });
-  const right = toRevUri({ repoRoot, sha, relPath });
+  const workingPath = target.workingPath ?? relPath;
+  const left = toRevUri({
+    repoRoot,
+    sha: target.previousSha ?? EMPTY_SHA,
+    relPath: target.previousPath ?? relPath,
+    workingPath,
+  });
+  const right = toRevUri({ repoRoot, sha, relPath, workingPath });
   await Promise.all([openRevisionDocument(left, relPath), openRevisionDocument(right, relPath)]);
   await vscode.commands.executeCommand(
     "vscode.diff",
@@ -135,13 +150,18 @@ export async function compareWithPrevious(services: Services, arg: unknown): Pro
   );
 }
 
-async function openWorkingDiff(repoRoot: string, relPath: string, sha: string): Promise<void> {
-  const left = toRevUri({ repoRoot, sha, relPath });
+async function openWorkingDiff(
+  repoRoot: string,
+  relPath: string,
+  sha: string,
+  workingPath = relPath,
+): Promise<void> {
+  const left = toRevUri({ repoRoot, sha, relPath, workingPath });
   await openRevisionDocument(left, relPath);
   await vscode.commands.executeCommand(
     "vscode.diff",
     left,
-    vscode.Uri.file(join(repoRoot, ...relPath.split("/"))),
+    vscode.Uri.file(join(repoRoot, ...workingPath.split("/"))),
     diffTitle(relPath, shortSha(sha), "working"),
   );
 }
@@ -159,7 +179,7 @@ export async function compareWithWorking(services: Services, arg: unknown): Prom
       return;
     }
   }
-  await openWorkingDiff(repoRoot, relPath, sha);
+  await openWorkingDiff(repoRoot, relPath, sha, target.workingPath);
 }
 
 export async function openAtRevision(services: Services, arg: unknown): Promise<void> {
@@ -169,7 +189,7 @@ export async function openAtRevision(services: Services, arg: unknown): Promise<
     void vscode.window.showInformationMessage("Gitective: the line is uncommitted.");
     return;
   }
-  const uri = toRevUri({ repoRoot: target.repoRoot, sha: target.sha, relPath: target.relPath });
+  const uri = toRevUri(target);
   const doc = await openRevisionDocument(
     uri,
     target.relPath,

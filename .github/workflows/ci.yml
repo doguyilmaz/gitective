@@ -10,19 +10,45 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          bun-version: 1.4.0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run check
+        if: runner.os == 'Linux'
       - run: bun run lint
+        if: runner.os == 'Linux'
       - run: bun run test
-      - run: xvfb-run -a bun run test:vsc
+        if: runner.os == 'Linux'
+      - run: bun run build:cli
+        if: runner.os == 'Linux'
+      - name: Test Neovim integration
+        if: runner.os == 'Linux'
+        run: |
+          archive="$RUNNER_TEMP/nvim.tar.gz"
+          curl -fsSL --retry 3 https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-x86_64.tar.gz -o "$archive"
+          echo "c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --headless -u NONE -l editors/neovim/test.lua
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run test:vsc
+        env:
+          VSCODE_VERSION: 1.85.0
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run test:vsc
       - run: bun run package
-      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Linux'
         with:
           name: vsix
           path: "*.vsix"

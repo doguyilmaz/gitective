@@ -5,7 +5,7 @@ import type * as vscode from "vscode";
 import { log } from "./log";
 
 const CHANGE_DEBOUNCE_MS = 500;
-const WATCHED_FILES = new Set(["HEAD", "index", "packed-refs"]);
+const WATCHED_FILES = new Set(["HEAD", "index", "packed-refs", "config", "config.worktree"]);
 
 // .git may be a file pointing at the real git dir (worktrees, submodules)
 async function resolveGitDir(root: string): Promise<string | undefined> {
@@ -27,9 +27,10 @@ export class GitWatcher implements vscode.Disposable {
   private readonly roots = new Set<string>();
   private readonly watchers = new Map<string, FSWatcher[]>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly configChanges = new Set<string>();
   private disposed = false;
 
-  constructor(private readonly onChange: (root: string) => void) {}
+  constructor(private readonly onChange: (root: string, configChanged: boolean) => void) {}
 
   watch(root: string): void {
     if (this.disposed || this.roots.has(root)) return;
@@ -44,7 +45,7 @@ export class GitWatcher implements vscode.Disposable {
       root,
       setTimeout(() => {
         this.timers.delete(root);
-        this.onChange(root);
+        this.onChange(root, this.configChanges.delete(root));
       }, CHANGE_DEBOUNCE_MS),
     );
   }
@@ -64,7 +65,11 @@ export class GitWatcher implements vscode.Disposable {
   ): FSWatcher | undefined {
     try {
       const watcher = watch(dir, (_event, filename) => {
-        if (filename !== null && accepts(filename)) this.notify(root);
+        if (filename === null || accepts(filename)) {
+          if (filename === null || filename === "config" || filename === "config.worktree")
+            this.configChanges.add(root);
+          this.notify(root);
+        }
       });
       watcher.on("error", (error) => {
         log().warn(`git watcher (${root}): ${error.message}`);

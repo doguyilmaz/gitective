@@ -25,7 +25,7 @@ describe("parseUnifiedDiff", () => {
     expect(hunks.length).toBe(2);
     expect(hunks[0]).toMatchObject({ newStart: 1, newCount: 4 });
     expect(hunks[0]?.header).toBe("@@ -1,3 +1,4 @@");
-    expect(hunks[0]?.lines).toEqual([
+    expect([1, 2, 3, 4].map((line) => lineAtInHunk(hunks[0]!, line))).toEqual([
       " import a from 'a';",
       "+import b from 'b';",
       " import c from 'c';",
@@ -71,6 +71,25 @@ describe("lineAtInHunk", () => {
   test("returns exactly the blamed line's diff line", () => {
     expect(lineAtInHunk(hunkForLine(hunks, 2)!, 2)).toBe("+import b from 'b';");
     expect(lineAtInHunk(hunkForLine(hunks, 12)!, 12)).toBe("+const two = 22;");
+  });
+
+  test("ignores deleted lines, newline markers and following file headers", () => {
+    const [first, second] = parseUnifiedDiff(
+      [
+        "@@ -1 +1 @@",
+        "-before",
+        "\\ No newline at end of file",
+        "+after",
+        "--- a/second",
+        "+++ b/second",
+        "@@ -0,0 +1,2 @@",
+        "+one",
+        "+two",
+      ].join("\n"),
+    );
+    expect(lineAtInHunk(first!, 1)).toBe("+after");
+    expect(lineAtInHunk(first!, 2)).toBeUndefined();
+    expect(lineAtInHunk(second!, 2)).toBe("+two");
   });
 
   test("context lines and misses", () => {

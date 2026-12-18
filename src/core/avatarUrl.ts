@@ -5,14 +5,9 @@ const NOREPLY_USER_RE = /^([a-z0-9-]+)@users\.noreply\.github\.com$/;
 
 export function githubLoginFromEmail(email: string): string | undefined {
   const normalized = email.trim().toLowerCase();
-  return (
-    NOREPLY_ID_RE.exec(normalized)?.[0].split("+")[1]?.split("@")[0] ??
-    NOREPLY_USER_RE.exec(normalized)?.[1]
-  );
+  return NOREPLY_ID_RE.exec(normalized)?.[2] ?? NOREPLY_USER_RE.exec(normalized)?.[1];
 }
 
-// ordered by confidence: noreply emails identify the account outright,
-// gravatar 404s on a miss, github's by-email endpoint always answers
 export function avatarUrlCandidates(email: string, size = 64): string[] {
   const normalized = email.trim().toLowerCase();
   if (!normalized.includes("@")) return [];
@@ -22,9 +17,6 @@ export function avatarUrlCandidates(email: string, size = 64): string[] {
   const byUser = NOREPLY_USER_RE.exec(normalized);
   if (byUser) return [`https://avatars.githubusercontent.com/${byUser[1]}?s=${size}`];
 
-  const md5 = createHash("md5").update(normalized).digest("hex");
-  return [
-    `https://www.gravatar.com/avatar/${md5}?s=${size}&d=404`,
-    `https://avatars.githubusercontent.com/u/e?email=${encodeURIComponent(normalized)}&s=${size}`,
-  ];
+  const hash = createHash("sha256").update(normalized).digest("hex");
+  return [`https://www.gravatar.com/avatar/${hash}?s=${size}&d=404`];
 }

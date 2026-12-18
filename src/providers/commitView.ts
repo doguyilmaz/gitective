@@ -43,7 +43,18 @@ export class CommitContentProvider implements vscode.TextDocumentContentProvider
     if (!ref) return "";
     try {
       return await runGit(
-        ["show", "-m", "--first-parent", "--stat", "--patch", `--format=${FORMAT}`, ref.sha],
+        [
+          "show",
+          "-m",
+          "--first-parent",
+          "--stat",
+          "--patch",
+          "--src-prefix=a/",
+          "--dst-prefix=b/",
+          "--no-color",
+          `--format=${FORMAT}`,
+          ref.sha,
+        ],
         { cwd: ref.repoRoot, signal: toSignal(token) },
       );
     } catch (error) {

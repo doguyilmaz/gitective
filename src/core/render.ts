@@ -15,13 +15,19 @@ export interface RenderOptions {
   dateStyle?: DateStyle;
 }
 
-export function templateValuesFor(commit: BlameCommit, opts: RenderOptions): TemplateValues {
+export function templateValuesFor(
+  commit: Pick<
+    BlameCommit,
+    "sha" | "author" | "authorEmail" | "authorTime" | "summary" | "isUncommitted"
+  >,
+  opts: RenderOptions,
+): TemplateValues {
   const isYou = commit.isUncommitted || (!!opts.userEmail && commit.authorEmail === opts.userEmail);
   const ago = formatAgo(commit.authorTime, opts.nowMs);
   const ageDays = ((opts.nowMs ?? Date.now()) / 1000 - commit.authorTime) / 86400;
   return {
     author: isYou ? "You" : commit.author,
-    authorEmail: commit.authorEmail,
+    authorEmail: commit.isUncommitted ? (opts.userEmail ?? "") : commit.authorEmail,
     ago,
     agoOrDate:
       ageDays < AGO_OR_DATE_CUTOFF_DAYS

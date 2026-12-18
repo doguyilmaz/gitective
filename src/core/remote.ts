@@ -26,6 +26,8 @@ export function parseRemote(url: string): Remote | undefined {
     const [, domain, owner, repo] = match as unknown as [string, string, string, string];
     const known = HOSTS.find(([d]) => d === domain.toLowerCase());
     if (!known) return undefined;
+    if (![owner, repo].every((part) => /^[\w.-]+$/.test(part) && part !== "." && part !== ".."))
+      return undefined;
     return { host: known[1], owner, repo, webBase: `https://${domain}/${owner}/${repo}` };
   }
   return undefined;

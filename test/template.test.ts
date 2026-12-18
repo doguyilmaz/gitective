@@ -46,6 +46,11 @@ describe("truncate", () => {
     expect(truncate("hello world", 5).length).toBe(5);
   });
 
+  test("keeps surrogate pairs intact at the limit", () => {
+    expect(truncate("hi 🐛 test", 5)).toBe("hi …");
+    expect(truncate("hi 🐛 test", 6)).toBe("hi 🐛…");
+  });
+
   test("degenerate limits", () => {
     expect(truncate("hello", 1)).toBe("…");
     expect(truncate("hello", 0)).toBe("…");

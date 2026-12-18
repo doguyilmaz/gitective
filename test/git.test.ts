@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, mkdir, realpath, symlink } from "node:fs/promises";
+import { mkdir, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitError, runGit } from "../src/git/run";
 import { relPath, RepoResolver } from "../src/git/repository";
-import { commitFile, git, makeRepo } from "./helpers";
+import { commitFile, git, makeRepo, tempDir } from "./helpers";
 
 describe("runGit", () => {
   test("runs git and returns stdout", async () => {
@@ -55,7 +55,7 @@ describe("RepoResolver", () => {
   });
 
   test("returns undefined outside a repo", async () => {
-    const dir = await realpath(await mkdtemp(join(tmpdir(), "gitective-norepo-")));
+    const dir = await tempDir();
     await mkdir(join(dir, "sub"));
     expect(await new RepoResolver().repoForDir(join(dir, "sub"))).toBeUndefined();
   });
@@ -63,9 +63,9 @@ describe("RepoResolver", () => {
   test("resolves symlinked directories to the real repo path", async () => {
     const repo = await makeRepo();
     await commitFile(repo, "src/a.ts", "x\n", "init");
-    const linkParent = await realpath(await mkdtemp(join(tmpdir(), "gitective-link-")));
+    const linkParent = await tempDir();
     const link = join(linkParent, "link");
-    await symlink(repo, link);
+    await symlink(repo, link, process.platform === "win32" ? "junction" : "dir");
     const info = await new RepoResolver().repoForDir(join(link, "src"));
     expect(info?.root).toBe(repo);
     expect(info?.realDir).toBe(join(repo, "src"));
@@ -73,7 +73,7 @@ describe("RepoResolver", () => {
   });
 
   test("expired negative results are re-probed", async () => {
-    const dir = await realpath(await mkdtemp(join(tmpdir(), "gitective-late-")));
+    const dir = await tempDir();
     const resolver = new RepoResolver(undefined, 0);
     expect(await resolver.repoForDir(dir)).toBeUndefined();
     await git(dir, "init", "-qb", "main");

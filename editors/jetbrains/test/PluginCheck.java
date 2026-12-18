@@ -1,0 +1,49 @@
+import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.execution.process.CapturingProcessHandler;
+import dev.gitective.ArgumentsKt;
+import dev.gitective.Query;
+import java.nio.charset.StandardCharsets;
+import java.util.jar.JarFile;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.w3c.dom.Element;
+
+class PluginCheck {
+    public static void main(String[] args) {
+        // The IDE process handler keeps its executor alive after a standalone test.
+        try (var jar = new JarFile(args[0])) {
+            var xml = jar.getInputStream(jar.getJarEntry("META-INF/plugin.xml"));
+            var descriptor = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml);
+            var actions = descriptor.getElementsByTagName("action");
+            if (actions.getLength() != 4) throw new AssertionError("Missing plugin actions");
+            for (int i = 0; i < actions.getLength(); i++) {
+                var action = (Element) actions.item(i);
+                var type = Class.forName(action.getAttribute("class")).asSubclass(Query.class);
+                var query = type.getConstructor().newInstance();
+                check(query, args[1], false);
+                check(query, args[1], true);
+                System.out.println(action.getAttribute("id") + " passed with saved and edited text");
+            }
+        } catch (Throwable error) {
+            error.printStackTrace();
+            System.exit(1);
+        }
+        System.exit(0);
+    }
+
+    private static void check(Query query, String file, boolean dirty) throws Exception {
+        Integer line = query.usesLine() ? (dirty ? 3 : 2) : null;
+        var args = ArgumentsKt.arguments(query.command(), file, line, dirty);
+        var command = new GeneralCommandLine(args).withCharset(StandardCharsets.UTF_8);
+        var handler = new CapturingProcessHandler(command);
+        try (var stream = handler.getProcessInput()) {
+            if (dirty && query.usesLine()) {
+                stream.write("inserted\nfirst\nsecond\nthird\n".getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        var result = handler.runProcess(35000);
+        if (result.getExitCode() != 0 || !result.getStdout().contains("initial") ||
+            result.getStdout().contains("latest") == query.usesLine()) {
+            throw new AssertionError(result.getStderr() + result.getStdout());
+        }
+    }
+}

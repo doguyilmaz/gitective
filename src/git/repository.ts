@@ -16,36 +16,52 @@ interface CacheEntry {
 
 const NEGATIVE_TTL_MS = 30_000;
 
-async function readConfig(root: string, key: string): Promise<string | undefined> {
+async function identity(root: string): Promise<Pick<RepoInfo, "userName" | "userEmail">> {
   try {
-    const value = (await runGit(["config", key], { cwd: root })).trim();
-    return value || undefined;
+    const raw = await runGit(["config", "--null", "--get-regexp", "^user\\.(name|email)$"], {
+      cwd: root,
+    });
+    const result: Pick<RepoInfo, "userName" | "userEmail"> = {};
+    for (const record of raw.split("\0")) {
+      const [key, value] = record.split("\n");
+      if (key === "user.name") result.userName = value?.trim() || undefined;
+      if (key === "user.email") result.userEmail = value?.trim() || undefined;
+    }
+    return result;
   } catch (error) {
-    if (error instanceof GitError) return undefined;
+    if (error instanceof GitError) return {};
     throw error;
   }
 }
 
 // rev-parse returns a symlink-resolved root, so resolve the queried dir the
 // same way or relative paths computed against the root escape the repo
-async function discover(dir: string): Promise<RepoInfo | undefined> {
+async function discover(
+  dir: string,
+  identities: Map<string, ReturnType<typeof identity>>,
+): Promise<RepoInfo | undefined> {
   const realDir = await realpath(dir).catch(() => dir);
   let root: string;
   try {
-    root = (await runGit(["rev-parse", "--show-toplevel"], { cwd: realDir })).trim();
+    root = (await runGit(["rev-parse", "--show-toplevel"], { cwd: realDir })).replace(/\r?\n$/, "");
   } catch (error) {
     if (error instanceof GitError) return undefined;
     throw error;
   }
   if (!root) return undefined;
-  const [userName, userEmail] = await Promise.all([
-    readConfig(root, "user.name"),
-    readConfig(root, "user.email"),
-  ]);
-  return { root, realDir, userName, userEmail };
+  let user = identities.get(root);
+  if (!user) {
+    user = identity(root).catch((error) => {
+      identities.delete(root);
+      throw error;
+    });
+    identities.set(root, user);
+  }
+  return { root, realDir, ...(await user) };
 }
 
 export class RepoResolver {
+  private readonly identities = new Map<string, ReturnType<typeof identity>>();
   private cache = new Map<string, CacheEntry>();
 
   constructor(
@@ -63,7 +79,7 @@ export class RepoResolver {
     }
 
     const entry: CacheEntry = {
-      promise: discover(dir)
+      promise: discover(dir, this.identities)
         .then((info) => {
           if (info) this.onDiscovered?.(info);
           else entry.negativeAt = Date.now();
@@ -80,6 +96,7 @@ export class RepoResolver {
 
   invalidate(): void {
     this.cache.clear();
+    this.identities.clear();
   }
 }
 

@@ -4,6 +4,7 @@ import { shortSha } from "../core/sanitize";
 import { contextForDocument } from "../docContext";
 import { runGit } from "../git/run";
 import type { Services } from "../services";
+import { openRevisionDocument } from "../language";
 import { toRevUri } from "../uris";
 import { commitItems, openDiffForChange } from "./commitPick";
 import { isLineTarget } from "./lineActions";
@@ -14,12 +15,12 @@ async function historyScope(
   services: Services,
   arg: unknown,
 ): Promise<{ repoRoot: string; relPath: string } | undefined> {
+  if (isLineTarget(arg)) return { repoRoot: arg.repoRoot, relPath: arg.workingPath ?? arg.relPath };
   const editor = vscode.window.activeTextEditor;
   if (editor) {
     const ctx = await contextForDocument(editor.document, services.resolver);
-    if (ctx) return { repoRoot: ctx.req.repoRoot, relPath: ctx.req.relPath };
+    if (ctx) return { repoRoot: ctx.req.repoRoot, relPath: ctx.workingPath ?? ctx.req.relPath };
   }
-  if (isLineTarget(arg)) return { repoRoot: arg.repoRoot, relPath: arg.relPath };
   return undefined;
 }
 
@@ -65,7 +66,7 @@ export async function fileHistory(services: Services, arg: unknown): Promise<voi
   const items: ActionItem[] = [
     {
       label: "$(diff) Open Diff",
-      run: () => openDiffForChange(scope.repoRoot, picked.entry.sha, change),
+      run: () => openDiffForChange(scope.repoRoot, picked.entry.sha, change, scope.relPath),
     },
     {
       label: "$(go-to-file) Open File at this Revision",
@@ -74,8 +75,9 @@ export async function fileHistory(services: Services, arg: unknown): Promise<voi
           repoRoot: scope.repoRoot,
           sha: picked.entry.sha,
           relPath: change.path,
+          workingPath: scope.relPath,
         });
-        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+        await vscode.window.showTextDocument(await openRevisionDocument(uri, change.path));
       },
     },
     {
@@ -85,6 +87,8 @@ export async function fileHistory(services: Services, arg: unknown): Promise<voi
           repoRoot: scope.repoRoot,
           sha: picked.entry.sha,
           relPath: change.path,
+          workingPath: scope.relPath,
+          change,
         });
       },
     },

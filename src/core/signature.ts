@@ -14,7 +14,7 @@ export function parseSignature(code: string, signer: string, key: string): Signa
     case "G":
       return { status: "verified", label: `Signed${who}, verified${keyId}` };
     case "U":
-      return { status: "verified", label: `Signed${who}, verified with an untrusted key${keyId}` };
+      return { status: "unverified", label: `Signed${who}, key trust unknown${keyId}` };
     case "E":
       return { status: "unverified", label: `Signed${who}, key not available to verify${keyId}` };
     case "X":

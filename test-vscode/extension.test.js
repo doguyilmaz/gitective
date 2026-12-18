@@ -5,13 +5,18 @@ const os = require("node:os");
 const path = require("node:path");
 const vscode = require("vscode");
 
+const manifest = require("../package.json");
+const extensionId = `${manifest.publisher}.${manifest.name}`;
+const fixtures = [];
+
 function makeRepo() {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gitective-e2e-")));
+  fixtures.push(dir);
   const git = (...args) =>
     cp
       .execFileSync("git", args, {
         cwd: dir,
-        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
+        env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_SYSTEM: os.devNull },
       })
       .toString()
       .trim();
@@ -41,8 +46,21 @@ const COMMANDS = [
 ];
 
 suite("gitective", () => {
+  const config = () => vscode.workspace.getConfiguration("gitective");
+  const set = (key, value) => config().update(key, value, vscode.ConfigurationTarget.Global);
+  suiteSetup(() => set("hover.avatars", false));
+  suiteTeardown(async () => {
+    try {
+      await set("hover.avatars", undefined);
+    } finally {
+      for (const dir of fixtures) {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+      }
+    }
+  });
+
   test("activates and registers every command", async () => {
-    const extension = vscode.extensions.getExtension("doguyilmaz.gitective");
+    const extension = vscode.extensions.getExtension(extensionId);
     assert.ok(extension, "extension not found by id");
     await extension.activate();
     const commands = await vscode.commands.getCommands(true);
@@ -56,6 +74,15 @@ suite("gitective", () => {
     assert.strictEqual(config.get("inline.enabled"), true);
     assert.strictEqual(config.get("inline.format"), "${author}, ${ago} • ${message}");
     assert.strictEqual(config.get("statusBar.enabled"), true);
+    const properties =
+      vscode.extensions.getExtension(extensionId).packageJSON.contributes.configuration.properties;
+    for (const key of ["gitective.hover.format", "gitective.statusBar.tooltipFormat"]) {
+      assert.strictEqual(properties[key].editPresentation, "multilineText");
+    }
+    assert.strictEqual(config.get("hover.format"), "");
+    assert.strictEqual(config.get("hover.showBody"), true);
+    assert.strictEqual(config.get("statusBar.tooltipFormat"), "");
+    assert.strictEqual(config.get("commitMenu.format"), "Commit ${sha} · ${message}");
     assert.strictEqual(config.get("message.maxLength"), 60);
   });
 
@@ -71,8 +98,26 @@ suite("gitective", () => {
     const doc = await vscode.workspace.openTextDocument(file);
     const editor = await vscode.window.showTextDocument(doc);
     editor.selection = new vscode.Selection(0, 0, 0, 0);
-    await vscode.commands.executeCommand("gitective.copySha");
-    assert.strictEqual(await vscode.env.clipboard.readText(), sha);
+    const previous = await vscode.env.clipboard.readText();
+    try {
+      await vscode.commands.executeCommand("gitective.copySha");
+      // The host can acknowledge a write before the system clipboard reflects it.
+      // Only wait for the old value. Never repeat the command or overwrite a newer copy.
+      const deadline = Date.now() + 1000;
+      let copied = await vscode.env.clipboard.readText();
+      while (copied !== sha && copied === previous && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        copied = await vscode.env.clipboard.readText();
+      }
+      assert.ok(
+        copied === sha,
+        `Expected the selected commit (active editor: ${vscode.window.activeTextEditor === editor}, unchanged: ${previous === copied}, empty: ${!copied}, commit format: ${/^[a-f0-9]{40}$/.test(copied)})`,
+      );
+    } finally {
+      if ((await vscode.env.clipboard.readText()) === sha) {
+        await vscode.env.clipboard.writeText(previous);
+      }
+    }
   });
 
   test("compareWithPrevious opens a gitective-backed diff with correct contents", async function () {
@@ -151,7 +196,10 @@ suite("gitective", () => {
 
     const active = vscode.window.activeTextEditor;
     assert.strictEqual(active.document.uri.scheme, "gitective");
-    assert.ok(path.posix.basename(active.document.uri.path).includes(`@ ${sha.slice(0, 7)}`), "tab carries the sha");
+    assert.ok(
+      path.posix.basename(active.document.uri.path).includes(`@ ${sha.slice(0, 7)}`),
+      "tab carries the sha",
+    );
     assert.strictEqual(active.document.languageId, "typescript");
     assert.strictEqual(active.document.getText(), "export const d = 1;\n");
   });
@@ -193,8 +241,197 @@ suite("gitective", () => {
     assert.strictEqual(tab.input.modified.scheme, "file");
   });
 
+  test("hover applies live settings, shows the correct diff and handles unsaved edits", async function () {
+    this.timeout(20000);
+    const { dir, git } = makeRepo();
+    const file = path.join(dir, "[id].txt");
+    fs.writeFileSync(file, "first\nunchanged\n");
+    git("add", ".");
+    git("commit", "-qm", "first");
+    fs.writeFileSync(file, "second\nunchanged\n");
+    git("add", ".");
+    git("commit", "-qm", "second", "-m", "extra details");
+    const sha = git("rev-parse", "HEAD").slice(0, 7);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const editor = await vscode.window.showTextDocument(doc);
+    const hover = async (position) => {
+      const results = await vscode.commands.executeCommand(
+        "vscode.executeHoverProvider",
+        doc.uri,
+        position,
+      );
+      return results.flatMap((result) => result.contents.map((c) => c.value)).join("\n");
+    };
+    try {
+      await set("hover.trigger", "line");
+      const original = await hover(new vscode.Position(0, 1));
+      assert.ok(original.includes("extra details"));
+      assert.ok(original.includes("+second"));
+      await set("hover.format", "${sha} · ${author}\n${message}");
+      await set("hover.showBody", false);
+      await set("hover.showChanges", false);
+      const custom = await hover(new vscode.Position(0, 2));
+      assert.ok(custom.includes(`${sha} · You<br>second`));
+      assert.ok(!custom.includes("extra details"));
+      assert.ok(!custom.includes("+second"));
+      assert.ok(custom.includes("command:gitective.compareWithPrevious"));
+      await editor.edit((edit) => edit.insert(new vscode.Position(0, 0), "edit "));
+      const dirty = await hover(new vscode.Position(0, 3));
+      assert.ok(dirty.includes("working · You<br>Uncommitted changes"));
+      await set("hover.enabled", false);
+      assert.ok(!(await hover(new vscode.Position(0, 1))).includes("command:gitective."));
+    } finally {
+      for (const key of [
+        "hover.trigger",
+        "hover.format",
+        "hover.showBody",
+        "hover.showChanges",
+        "hover.enabled",
+      ]) {
+        await set(key, undefined);
+      }
+      if (doc.isDirty) await vscode.commands.executeCommand("workbench.action.files.revert");
+    }
+  });
+
+  test("working diff follows a rename and opens the current path", async function () {
+    this.timeout(20000);
+    const { dir, git } = makeRepo();
+    fs.writeFileSync(path.join(dir, "old.txt"), "same\n");
+    git("add", ".");
+    git("commit", "-qm", "first");
+    git("mv", "old.txt", "new.txt");
+    git("commit", "-qm", "rename");
+    const file = path.join(dir, "new.txt");
+    const doc = await vscode.workspace.openTextDocument(file);
+    await vscode.window.showTextDocument(doc);
+    await vscode.commands.executeCommand("gitective.compareWithWorking");
+    const { input } = vscode.window.tabGroups.activeTabGroup.activeTab;
+    assert.strictEqual(input.modified.fsPath, file);
+    assert.strictEqual(JSON.parse(input.original.query).relPath, "old.txt");
+  });
+
+  test("revision navigation crosses a rename in both directions", async function () {
+    this.timeout(20000);
+    const { dir, git } = makeRepo();
+    fs.writeFileSync(path.join(dir, "before.txt"), "base\nsame\n");
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const base = git("rev-parse", "HEAD");
+    git("mv", "before.txt", "after.txt");
+    git("commit", "-qm", "rename");
+    const rename = git("rev-parse", "HEAD");
+    const file = path.join(dir, "after.txt");
+    fs.writeFileSync(file, "changed\nsame\n");
+    git("add", ".");
+    git("commit", "-qm", "edit");
+    const latest = git("rev-parse", "HEAD");
+
+    const editor = await vscode.window.showTextDocument(
+      await vscode.workspace.openTextDocument(file),
+    );
+    editor.selection = new vscode.Selection(1, 0, 1, 0);
+    const check = async (command, sha, relPath) => {
+      await vscode.commands.executeCommand("gitective." + command);
+      const { input } = vscode.window.tabGroups.activeTabGroup.activeTab;
+      assert.ok(input instanceof vscode.TabInputTextDiff);
+      const revision = JSON.parse(input.modified.query);
+      assert.strictEqual(revision.sha, sha);
+      assert.strictEqual(revision.relPath, relPath);
+    };
+    await check("compareWithPrevious", base, "before.txt");
+    await check("newerRevision", rename, "after.txt");
+    await check("newerRevision", latest, "after.txt");
+    await check("olderRevision", rename, "after.txt");
+    await check("olderRevision", base, "before.txt");
+    await check("newerRevision", rename, "after.txt");
+  });
+
+  test("older revision starts at the last file change when HEAD touched another file", async function () {
+    this.timeout(20000);
+    const { dir, git } = makeRepo();
+    const file = path.join(dir, "tracked.txt");
+    fs.writeFileSync(file, "base\n");
+    git("add", ".");
+    git("commit", "-qm", "base");
+    fs.writeFileSync(file, "latest\n");
+    git("commit", "-qam", "latest");
+    const latest = git("rev-parse", "HEAD");
+    fs.writeFileSync(path.join(dir, "other.txt"), "unrelated\n");
+    git("add", ".");
+    git("commit", "-qm", "other");
+    fs.writeFileSync(file, "working\n");
+    const editor = await vscode.window.showTextDocument(
+      await vscode.workspace.openTextDocument(file),
+    );
+    editor.selection = new vscode.Selection(0, 0, 0, 0);
+    await vscode.commands.executeCommand("gitective.compareWithWorking");
+    const active = () => vscode.window.tabGroups.activeTabGroup.activeTab.input;
+    assert.strictEqual(JSON.parse(active().original.query).sha, git("rev-parse", "HEAD"));
+    await vscode.commands.executeCommand("gitective.olderRevision");
+    assert.strictEqual(JSON.parse(active().modified.query).sha, latest);
+  });
+
+  test("UTF-8 BOM preserves first-line blame on disk and in a dirty editor", async function () {
+    this.timeout(20000);
+    const { dir, git } = makeRepo();
+    const file = path.join(dir, "bom.txt");
+    fs.writeFileSync(file, "\uFEFFone\ntwo\n");
+    git("add", ".");
+    git("commit", "-qm", "original");
+    const sha = git("rev-parse", "HEAD").slice(0, 7);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const editor = await vscode.window.showTextDocument(doc);
+    const hover = async (line) => {
+      const results = await vscode.commands.executeCommand(
+        "vscode.executeHoverProvider",
+        doc.uri,
+        new vscode.Position(line, 1),
+      );
+      return results.flatMap((result) => result.contents.map((c) => c.value)).join("\n");
+    };
+    try {
+      await set("hover.trigger", "line");
+      await set("hover.format", "ref ${sha}");
+      assert.ok((await hover(0)).includes("ref " + sha), "saved first line");
+      await editor.edit((edit) => edit.insert(new vscode.Position(1, 0), "edit "));
+      assert.ok((await hover(0)).includes("ref " + sha), "unchanged first line during editing");
+      assert.ok((await hover(1)).includes("ref working"), "dirty second line");
+    } finally {
+      if (doc.isDirty) await vscode.commands.executeCommand("workbench.action.files.revert");
+      await set("hover.format", undefined);
+      await set("hover.trigger", undefined);
+    }
+  });
+
+  test("older revision from a deletion includes the last edit", async function () {
+    this.timeout(20000);
+    const { dir, git } = makeRepo();
+    const file = path.join(dir, "removed.txt");
+    fs.writeFileSync(file, "initial\n");
+    git("add", ".");
+    git("commit", "-qm", "initial");
+    fs.writeFileSync(file, "edited\n");
+    git("commit", "-qam", "edit");
+    const last = git("rev-parse", "HEAD");
+    git("rm", "removed.txt");
+    git("commit", "-qm", "remove");
+    const sha = git("rev-parse", "HEAD");
+    await vscode.commands.executeCommand("gitective.openChangeInCommit", {
+      repoRoot: dir,
+      sha,
+      change: { status: "D", path: "removed.txt" },
+    });
+    const active = () => vscode.window.tabGroups.activeTabGroup.activeTab.input;
+    assert.strictEqual(JSON.parse(active().modified.query).sha, "EMPTY");
+    await vscode.commands.executeCommand("gitective.olderRevision");
+    assert.strictEqual(JSON.parse(active().modified.query).sha, last);
+    await vscode.commands.executeCommand("gitective.newerRevision");
+    assert.strictEqual(JSON.parse(active().modified.query).deletedAt, sha);
+  });
+
   test("contributes the default keybindings", () => {
-    const extension = vscode.extensions.getExtension("doguyilmaz.gitective");
+    const extension = vscode.extensions.getExtension(extensionId);
     const keys = extension.packageJSON.contributes.keybindings.map((k) => `${k.command}=${k.key}`);
     assert.ok(keys.includes("gitective.commitMenu=alt+shift+b"));
     assert.ok(keys.includes("gitective.lineHistory=alt+shift+h"));

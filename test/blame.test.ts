@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   isUncommittedSha,
   lineBlameAt,
-  parsePorcelain,
+  parseIncremental,
   UNCOMMITTED_SHA,
   unquotePath,
 } from "../src/core/blame";
@@ -13,19 +13,16 @@ const SHA_PREV = "c".repeat(40);
 
 const singleCommit = [
   `${SHA_A} 1 1 2`,
-  "author Dogu Yilmaz",
-  "author-mail <dogu@example.com>",
+  "author Alex Example",
+  "author-mail <alex@example.com>",
   "author-time 1755477840",
   "author-tz +0300",
-  "committer Dogu Yilmaz",
-  "committer-mail <dogu@example.com>",
+  "committer Alex Example",
+  "committer-mail <alex@example.com>",
   "committer-time 1755477840",
   "committer-tz +0300",
-  "summary add ai package, enrichment stages",
+  "summary initial version",
   "filename app.ts",
-  "\tconst a = 1;",
-  `${SHA_A} 2 2`,
-  "\tconst b = 2;",
   "",
 ].join("\n");
 
@@ -38,7 +35,6 @@ const interleaved = [
   "summary first",
   "boundary",
   "filename app.ts",
-  "\tone",
   `${SHA_B} 2 2 1`,
   "author Bob",
   "author-mail <bob@example.com>",
@@ -47,10 +43,8 @@ const interleaved = [
   "summary second",
   `previous ${SHA_PREV} old name.ts`,
   "filename app.ts",
-  "\ttwo",
   `${SHA_A} 3 3 1`,
   "filename app.ts",
-  "\tthree",
   "",
 ].join("\n");
 
@@ -62,23 +56,23 @@ const uncommitted = [
   "author-tz +0300",
   "summary Version of app.ts from app.ts",
   "filename app.ts",
-  "\tdirty line",
   "",
 ].join("\n");
 
-describe("parsePorcelain", () => {
+describe("parseIncremental", () => {
   test("single commit, grouped lines", () => {
-    const blame = parsePorcelain(singleCommit);
-    expect(blame.lines).toEqual([
+    const blame = parseIncremental(singleCommit);
+    expect(blame).toHaveLength(1);
+    expect([1, 2].map((n) => lineBlameAt(blame, n)?.line)).toEqual([
       { line: 1, sha: SHA_A, origLine: 1 },
       { line: 2, sha: SHA_A, origLine: 2 },
     ]);
-    const commit = blame.commits.get(SHA_A);
+    const commit = blame[0]?.commit;
     expect(commit).toBeDefined();
-    expect(commit?.author).toBe("Dogu Yilmaz");
-    expect(commit?.authorEmail).toBe("dogu@example.com");
+    expect(commit?.author).toBe("Alex Example");
+    expect(commit?.authorEmail).toBe("alex@example.com");
     expect(commit?.authorTime).toBe(1755477840);
-    expect(commit?.summary).toBe("add ai package, enrichment stages");
+    expect(commit?.summary).toBe("initial version");
     expect(commit?.filename).toBe("app.ts");
     expect(commit?.isUncommitted).toBe(false);
     expect(commit?.boundary).toBe(false);
@@ -86,22 +80,22 @@ describe("parsePorcelain", () => {
   });
 
   test("interleaved commits reuse suppressed metadata", () => {
-    const blame = parsePorcelain(interleaved);
-    expect(blame.lines.map((l) => l.sha)).toEqual([SHA_A, SHA_B, SHA_A]);
-    expect(blame.commits.size).toBe(2);
-    expect(blame.commits.get(SHA_A)?.author).toBe("Alice");
-    expect(blame.commits.get(SHA_A)?.boundary).toBe(true);
-    expect(blame.commits.get(SHA_B)?.previous).toEqual({
+    const blame = parseIncremental(interleaved);
+    expect(blame.map((r) => r.commit.sha)).toEqual([SHA_A, SHA_B, SHA_A]);
+    expect(blame[2]?.commit).toBe(blame[0]?.commit);
+    expect(blame[0]?.commit?.author).toBe("Alice");
+    expect(blame[0]?.commit?.boundary).toBe(true);
+    expect(blame[1]?.commit?.previous).toEqual({
       sha: SHA_PREV,
       path: "old name.ts",
     });
   });
 
   test("uncommitted zero-sha lines", () => {
-    const blame = parsePorcelain(uncommitted);
-    const commit = blame.commits.get(UNCOMMITTED_SHA);
+    const blame = parseIncremental(uncommitted);
+    const commit = blame[0]?.commit;
     expect(commit?.isUncommitted).toBe(true);
-    expect(blame.lines[0]?.sha).toBe(UNCOMMITTED_SHA);
+    expect(blame[0]?.commit.sha).toBe(UNCOMMITTED_SHA);
   });
 
   test("quoted filename with escapes", () => {
@@ -113,16 +107,26 @@ describe("parsePorcelain", () => {
       "author-tz +0000",
       "summary quoted",
       'filename "weird\\tname.ts"',
-      "\tx",
       "",
     ].join("\n");
-    expect(parsePorcelain(input).commits.get(SHA_A)?.filename).toBe("weird\tname.ts");
+    expect(parseIncremental(input)[0]?.commit?.filename).toBe("weird\tname.ts");
+  });
+
+  test("reuses commit metadata across repeated quoted paths", () => {
+    const entry = (line: number) => [
+      `${SHA_A} ${line} ${line} 1`,
+      `previous ${SHA_PREV} "old\\tname.ts"`,
+      'filename "caf\\303\\251.ts"',
+    ];
+    const ranges = parseIncremental([...entry(1), ...entry(3)].join("\n"));
+    expect(ranges[0]?.commit.filename).toBe("café.ts");
+    expect(ranges[0]?.commit.previous?.path).toBe("old\tname.ts");
+    expect(ranges[1]?.commit).toBe(ranges[0]?.commit);
   });
 
   test("empty output", () => {
-    const blame = parsePorcelain("");
-    expect(blame.lines).toEqual([]);
-    expect(blame.commits.size).toBe(0);
+    const blame = parseIncremental("");
+    expect(blame).toEqual([]);
   });
 });
 
@@ -149,12 +153,11 @@ describe("sha256 object format", () => {
       "author-tz +0000",
       "summary sha256 repo",
       "filename app.ts",
-      "\tx",
       "",
     ].join("\n");
-    const blame = parsePorcelain(input);
-    expect(blame.lines[0]?.sha).toBe(sha256);
-    expect(blame.commits.get(sha256)?.author).toBe("Alice");
+    const blame = parseIncremental(input);
+    expect(blame[0]?.commit.sha).toBe(sha256);
+    expect(blame[0]?.commit.author).toBe("Alice");
   });
 
   test("isUncommittedSha accepts 40- and 64-zero sentinels only", () => {
@@ -167,13 +170,32 @@ describe("sha256 object format", () => {
 
 describe("lineBlameAt", () => {
   test("returns line and commit for a 1-based line", () => {
-    const blame = parsePorcelain(interleaved);
+    const blame = parseIncremental(interleaved);
     expect(lineBlameAt(blame, 2)?.commit.author).toBe("Bob");
     expect(lineBlameAt(blame, 2)?.line.origLine).toBe(2);
   });
 
+  test("sorts ranges and preserves original offsets and paths", () => {
+    const blame = parseIncremental(
+      [
+        SHA_A + " 3 9 1000000",
+        "author Alice",
+        "filename new.ts",
+        SHA_A + " 11 1 7",
+        "filename old.ts",
+      ].join("\n"),
+    );
+    expect(blame).toHaveLength(2);
+    expect(lineBlameAt(blame, 7)?.line.origLine).toBe(17);
+    expect(lineBlameAt(blame, 1)?.commit.filename).toBe("old.ts");
+    expect(lineBlameAt(blame, 8)).toBeUndefined();
+    expect(lineBlameAt(blame, 9)?.commit.filename).toBe("new.ts");
+    expect(lineBlameAt(blame, 1000008)?.line.origLine).toBe(1000002);
+    expect(lineBlameAt(blame, 1000009)).toBeUndefined();
+  });
+
   test("out of range yields undefined", () => {
-    const blame = parsePorcelain(interleaved);
+    const blame = parseIncremental(interleaved);
     expect(lineBlameAt(blame, 99)).toBeUndefined();
     expect(lineBlameAt(blame, 0)).toBeUndefined();
   });

@@ -16,7 +16,10 @@ export function renderTemplate(format: string, values: TemplateValues): string {
 
 export function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
-  return max <= 1 ? "…" : `${text.slice(0, max - 1)}…`;
+  if (max <= 1) return "…";
+  let end = max - 1;
+  if (/[\uD800-\uDBFF]/.test(text[end - 1]!)) end--;
+  return text.slice(0, end) + "…";
 }
 
 export function usesToken(format: string, token: keyof TemplateValues): boolean {

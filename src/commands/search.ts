@@ -26,18 +26,24 @@ async function currentRepoRoot(services: Services): Promise<string | undefined> 
   return undefined;
 }
 
-async function queryCommits(repoRoot: string, value: string): Promise<LogEntry[]> {
+async function queryCommits(
+  repoRoot: string,
+  value: string,
+  signal: AbortSignal,
+): Promise<LogEntry[]> {
+  const opts = { cwd: repoRoot, signal };
   const base = ["log", "-n", String(SEARCH_LIMIT), `--format=${LOG_FORMAT}`];
   if (!value) {
-    return parseLogRecords(await runGit(base, { cwd: repoRoot }));
+    return parseLogRecords(await runGit(base, opts));
   }
   if (value.startsWith("@")) {
     const author = value.slice(1);
-    if (!author) return parseLogRecords(await runGit(base, { cwd: repoRoot }));
-    // --author has no --fixed-strings equivalent, so neutralize regex metachars
-    const escaped = author.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!author) return parseLogRecords(await runGit(base, opts));
     return parseLogRecords(
-      await runGit([...base, "--regexp-ignore-case", `--author=${escaped}`], { cwd: repoRoot }),
+      await runGit(
+        [...base, "--regexp-ignore-case", "--fixed-strings", `--author=${author}`],
+        opts,
+      ),
     );
   }
 
@@ -46,17 +52,15 @@ async function queryCommits(repoRoot: string, value: string): Promise<LogEntry[]
     try {
       results.push(
         ...parseLogRecords(
-          await runGit(["log", "-1", `--format=${LOG_FORMAT}`, value, "--"], { cwd: repoRoot }),
+          await runGit(["log", "-1", `--format=${LOG_FORMAT}`, value, "--"], opts),
         ),
       );
     } catch (error) {
-      if (!(error instanceof GitError)) throw error;
+      if (signal.aborted || !(error instanceof GitError)) throw error;
     }
   }
   const grepped = parseLogRecords(
-    await runGit([...base, "--regexp-ignore-case", "--fixed-strings", `--grep=${value}`], {
-      cwd: repoRoot,
-    }),
+    await runGit([...base, "--regexp-ignore-case", "--fixed-strings", `--grep=${value}`], opts),
   );
   const seen = new Set(results.map((entry) => entry.sha));
   for (const entry of grepped) {
@@ -77,25 +81,30 @@ export async function searchCommits(services: Services): Promise<void> {
   picker.matchOnDescription = true;
   picker.matchOnDetail = true;
 
-  let seq = 0;
+  let current: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const load = async (value: string): Promise<void> => {
-    const mySeq = ++seq;
+    current = new AbortController();
+    const { signal } = current;
     picker.busy = true;
     try {
-      const entries = await queryCommits(repoRoot, value.trim());
-      if (mySeq !== seq) return;
+      const entries = await queryCommits(repoRoot, value.trim(), signal);
+      if (signal.aborted) return;
       picker.items = commitItems(entries);
     } catch (error) {
+      if (signal.aborted) return;
       log().error(`search: ${error instanceof Error ? error.message : String(error)}`);
-      if (mySeq === seq) picker.items = [];
+      picker.items = [];
     } finally {
-      if (mySeq === seq) picker.busy = false;
+      if (!signal.aborted) picker.busy = false;
     }
   };
 
   picker.onDidChangeValue((value) => {
+    current?.abort();
     if (timer) clearTimeout(timer);
+    picker.items = [];
+    picker.busy = true;
     timer = setTimeout(() => void load(value), SEARCH_DEBOUNCE_MS);
   });
   picker.onDidAccept(() => {
@@ -105,6 +114,7 @@ export async function searchCommits(services: Services): Promise<void> {
     void vscode.commands.executeCommand("gitective.commitMenu", { repoRoot, sha: item.entry.sha });
   });
   picker.onDidHide(() => {
+    current?.abort();
     if (timer) clearTimeout(timer);
     picker.dispose();
   });

@@ -21,11 +21,13 @@ const links = {
 
 const model: HoverModel = {
   author: "Umut Topalak",
+  authorEmail: "author@example.com",
+  agoOrDate: "Dec 6, 2024",
   ago: "20 months ago",
   date: "Dec 6, 2024",
-  summary: "fix: improve invoice API filtering",
+  message: "fix: improve invoice API filtering",
   body: "- api.py: exclude deleted\n- models.py: trailing comma",
-  shortSha: "282c899",
+  sha: "282c899",
   previousShortSha: "8652fd9",
   isUncommitted: false,
   stat: { files: 51, insertions: 5675, deletions: 401 },
@@ -77,11 +79,24 @@ describe("renderDetails", () => {
     const plain = renderDetails(model);
     expect(plain).toContain("<strong>Umut Topalak</strong>");
     expect(plain).toContain("exclude deleted<br>");
-    const evil = { ...model, summary: "[x](command:evil.run) <img onerror=1>", body: "* bold *" };
+    const evil = { ...model, message: "[x](command:evil.run) <img onerror=1>", body: "* bold *" };
     const out = renderDetails(evil);
     expect(out).not.toContain("[x](command:evil.run)");
     expect(out).toContain("\\<img");
     expect(out).toContain("\\* bold \\*");
+  });
+
+  test("custom headers are plain text, support newlines and preserve actions", () => {
+    const out = renderDetails(model, {
+      format: "${sha} · ${author}\n${agoOrDate} [link](command:gitective.copySha) ${links}",
+      showBody: false,
+    });
+    expect(out).toContain("282c899 · " + model.author + "<br>Dec 6, 2024");
+    expect(out).not.toContain("[link](");
+    expect(out).not.toContain("[object Object]");
+    expect(out).not.toContain("exclude deleted");
+    expect(out).not.toContain(model.message);
+    expect(out).toContain("command:gitective.commitMenu?");
   });
 
   test("uncommitted card is compact", () => {
@@ -117,7 +132,7 @@ describe("renderDetails", () => {
     for (const authorUrl of [
       "https://github.com/x)[evil](https://evil.example",
       'https://github.com/x" onclick="1',
-      "https://evil.example/doguyilmaz",
+      "https://evil.example/sample-team",
       "javascript:alert(1)",
     ]) {
       const out = renderDetails({ ...model, authorUrl });

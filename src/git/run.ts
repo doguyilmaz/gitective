@@ -5,6 +5,7 @@ export class GitError extends Error {
     message: string,
     readonly exitCode: number,
     readonly stderr: string,
+    readonly timedOut = false,
   ) {
     super(message);
     this.name = "GitError";
@@ -36,6 +37,8 @@ export function runGit(args: string[], opts: RunOptions): Promise<string> {
           ...process.env,
           GIT_TERMINAL_PROMPT: "0",
           GIT_OPTIONAL_LOCKS: "0",
+          GIT_LITERAL_PATHSPECS: "1",
+          LC_ALL: "C",
           ...opts.env,
         },
       },
@@ -47,6 +50,7 @@ export function runGit(args: string[], opts: RunOptions): Promise<string> {
               `git ${args[0] ?? ""} failed: ${stderr.trim() || error.message}`,
               exitCode,
               stderr,
+              error.killed === true && error.signal === "SIGTERM" && !opts.signal?.aborted,
             ),
           );
           return;
@@ -54,10 +58,7 @@ export function runGit(args: string[], opts: RunOptions): Promise<string> {
         resolve(stdout);
       },
     );
-    if (opts.stdin !== undefined && child.stdin) {
-      child.stdin.on("error", () => {});
-      child.stdin.write(opts.stdin);
-      child.stdin.end();
-    }
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(opts.stdin);
   });
 }

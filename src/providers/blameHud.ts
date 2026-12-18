@@ -1,5 +1,4 @@
 import * as vscode from "vscode";
-import { AvatarService } from "../avatarService";
 import type { GitectiveConfig } from "../config";
 import { getConfig } from "../config";
 import { ageBucket } from "../core/age";
@@ -11,7 +10,7 @@ import type { TemplateValues } from "../core/template";
 import { renderTemplate, usesToken } from "../core/template";
 import type { DocContext } from "../docContext";
 import { BLAMEABLE_SCHEMES, contextForDocument } from "../docContext";
-import { commitInfo, modelFor, trusted } from "../hover/model";
+import { detailsFor, trusted } from "../hover/model";
 import { renderDetails } from "../hover/render";
 import { log } from "../log";
 import type { Services } from "../services";
@@ -57,12 +56,13 @@ export class BlameHud implements vscode.Disposable {
   private readonly updateSeq = new WeakMap<vscode.TextEditor, number>();
   private readonly timers = new Map<vscode.TextEditor, ReturnType<typeof setTimeout>>();
   private readonly agoTimer: ReturnType<typeof setInterval>;
-  private readonly avatars: AvatarService;
+  private statusTimer?: ReturnType<typeof setTimeout>;
+  private readonly userEmails = new WeakMap<vscode.TextDocument, string | undefined>();
+  private readonly lastLine = new WeakMap<vscode.TextEditor, number>();
   private seqCounter = 0;
   private statusSeq = 0;
 
   constructor(private readonly services: Services) {
-    this.avatars = new AvatarService(services.remotes, services.avatarCache);
     this.statusItem.name = "Gitective";
     this.statusItem.command = "gitective.commitMenu";
     this.disposables.push(
@@ -70,12 +70,15 @@ export class BlameHud implements vscode.Disposable {
       ...this.tinted,
       this.statusItem,
       vscode.window.onDidChangeActiveTextEditor((editor) => {
-        if (!editor) this.statusItem.hide();
-        else this.schedule(editor, SELECTION_DEBOUNCE_MS);
+        this.hideStatus();
+        if (editor) this.schedule(editor, SELECTION_DEBOUNCE_MS);
       }),
-      vscode.window.onDidChangeTextEditorSelection((event) =>
-        this.schedule(event.textEditor, SELECTION_DEBOUNCE_MS),
-      ),
+      vscode.window.onDidChangeTextEditorSelection(({ textEditor: editor }) => {
+        const line = editor.selection.active.line;
+        if (this.lastLine.get(editor) === line) return;
+        this.lastLine.set(editor, line);
+        this.schedule(editor, SELECTION_DEBOUNCE_MS);
+      }),
       vscode.workspace.onDidChangeTextDocument((event) => this.onEdit(event)),
     );
     this.agoTimer = setInterval(() => this.onAgoTick(), AGO_REFRESH_MS);
@@ -102,15 +105,16 @@ export class BlameHud implements vscode.Disposable {
   // once and re-blame the file after the edit burst settles
   private onEdit(event: vscode.TextDocumentChangeEvent): void {
     const doc = event.document;
+    if (!event.contentChanges.length) return;
     if (!(BLAMEABLE_SCHEMES as readonly string[]).includes(doc.uri.scheme)) return;
+    this.services.blame.invalidateDoc(doc.uri.toString(), true);
     const delay = doc.lineCount > LARGE_FILE_LINES ? LARGE_FILE_EDIT_DEBOUNCE_MS : EDIT_DEBOUNCE_MS;
     for (const editor of vscode.window.visibleTextEditors) {
       if (editor.document !== doc) continue;
       const line = editor.selection.active.line;
+      this.lastLine.set(editor, line);
       const touched = event.contentChanges.some(
-        (change) =>
-          change.range.start.line <= line &&
-          line <= change.range.end.line + change.text.split("\n").length - 1,
+        (change) => change.range.start.line <= line && line <= change.range.end.line,
       );
       if (touched) this.showUncommitted(editor, line);
       this.schedule(editor, delay);
@@ -119,19 +123,31 @@ export class BlameHud implements vscode.Disposable {
 
   private showUncommitted(editor: vscode.TextEditor, line: number): void {
     const cfg = getConfig();
-    if (!cfg.inlineEnabled || line >= editor.document.lineCount) return;
-    const values = templateValuesFor(uncommittedCommit(), {
+    if ((!cfg.inlineEnabled && !cfg.statusBarEnabled) || line >= editor.document.lineCount) return;
+    const commit = uncommittedCommit();
+    const values = templateValuesFor(commit, {
+      userEmail: this.userEmails.get(editor.document),
       maxLength: cfg.messageMaxLength,
       locale: vscode.env.language,
       dateStyle: cfg.dateStyle,
     });
-    this.paint(editor, line, renderTemplate(cfg.inlineFormat, values), cfg.inlineAgeTint ? 1 : 0);
+    if (cfg.inlineEnabled)
+      this.paint(editor, line, renderTemplate(cfg.inlineFormat, values), cfg.inlineAgeTint ? 1 : 0);
+    if (cfg.statusBarEnabled && editor === vscode.window.activeTextEditor)
+      this.showStatus(cfg, values, commit);
   }
 
   private onAgoTick(): void {
     const cfg = getConfig();
-    if (!usesToken(cfg.inlineFormat, "ago") && !usesToken(cfg.statusBarFormat, "ago")) return;
-    this.refresh();
+    const relative = (format: string) => usesToken(format, "ago") || usesToken(format, "agoOrDate");
+    if (
+      !cfg.statusBarEnabled &&
+      !(cfg.inlineEnabled && (cfg.inlineAgeTint || relative(cfg.inlineFormat)))
+    )
+      return;
+    for (const editor of vscode.window.visibleTextEditors) {
+      if (!this.timers.has(editor)) void this.update(editor);
+    }
   }
 
   private async update(editor: vscode.TextEditor): Promise<void> {
@@ -143,21 +159,29 @@ export class BlameHud implements vscode.Disposable {
   }
 
   private async updateUnsafe(editor: vscode.TextEditor): Promise<void> {
+    if (editor.document.isClosed || !vscode.window.visibleTextEditors.includes(editor)) return;
+    this.lastLine.set(editor, editor.selection.active.line);
     const seq = ++this.seqCounter;
     this.updateSeq.set(editor, seq);
     const cfg = getConfig();
     // resolved at use time: a slow background update must not steal the
     // status bar from the editor that became active during the awaits
     const isActive = () => vscode.window.activeTextEditor === editor;
-    if (!cfg.inlineEnabled && !cfg.statusBarEnabled) return this.clear(editor, isActive());
+    if (!cfg.inlineEnabled && (!cfg.statusBarEnabled || !isActive()))
+      return this.clear(editor, isActive());
 
     const version = editor.document.version;
+    const stale = () =>
+      this.updateSeq.get(editor) !== seq ||
+      editor.document.version !== version ||
+      editor.document.isClosed;
     const ctx = await contextForDocument(editor.document, this.services.resolver);
-    if (this.updateSeq.get(editor) !== seq) return;
+    if (stale()) return;
+    this.userEmails.set(editor.document, ctx?.userEmail);
     if (!ctx) return this.clear(editor, isActive());
 
     const blame = await this.services.blame.getBlame(ctx.req);
-    if (this.updateSeq.get(editor) !== seq || editor.document.version !== version) return;
+    if (stale()) return;
 
     const found = blame && lineBlameAt(blame, editor.selection.active.line + 1);
     if (!found) return this.clear(editor, isActive());
@@ -181,7 +205,10 @@ export class BlameHud implements vscode.Disposable {
       this.clearDecoration(editor);
     }
 
-    if (isActive()) this.renderStatus(cfg, values, found, ctx);
+    if (!isActive()) return;
+    if (!cfg.statusBarEnabled) return this.hideStatus();
+    this.showStatus(cfg, values, found.commit);
+    this.statusTimer = setTimeout(() => void this.decorateStatus(cfg, found, ctx), 200);
   }
 
   private paint(editor: vscode.TextEditor, line: number, text: string, bucket: number): void {
@@ -199,13 +226,8 @@ export class BlameHud implements vscode.Disposable {
     this.applied.set(editor, type);
   }
 
-  private renderStatus(
-    cfg: GitectiveConfig,
-    values: TemplateValues,
-    found: LineBlame,
-    ctx: DocContext,
-  ): void {
-    if (!cfg.statusBarEnabled) return this.statusItem.hide();
+  private showStatus(cfg: GitectiveConfig, values: TemplateValues, commit: BlameCommit): void {
+    this.cancelStatus();
     const safe: TemplateValues = {
       ...values,
       author: escapeCodicons(values.author),
@@ -213,11 +235,22 @@ export class BlameHud implements vscode.Disposable {
       message: escapeCodicons(values.message),
     };
     this.statusItem.text = renderTemplate(cfg.statusBarFormat, safe);
-    this.statusItem.tooltip = found.commit.isUncommitted
-      ? "Uncommitted changes · click for the commit menu"
-      : `${values.author}, ${values.date}\n${found.commit.summary}\n${found.commit.sha}\n\nClick for the commit menu`;
+    this.statusItem.tooltip = cfg.statusBarTooltipFormat
+      ? renderTemplate(cfg.statusBarTooltipFormat, values)
+      : commit.isUncommitted
+        ? "Uncommitted changes · click for the commit menu"
+        : `${values.author}, ${values.date}\n${commit.summary}\n${commit.sha}\n\nClick for the commit menu`;
     this.statusItem.show();
-    void this.decorateStatus(cfg, found, ctx);
+  }
+
+  private cancelStatus(): void {
+    clearTimeout(this.statusTimer);
+    this.statusSeq++;
+  }
+
+  private hideStatus(): void {
+    this.cancelStatus();
+    this.statusItem.hide();
   }
 
   // the same card as the hover, rendered into the status bar tooltip once the
@@ -227,25 +260,16 @@ export class BlameHud implements vscode.Disposable {
     found: LineBlame,
     ctx: DocContext,
   ): Promise<void> {
-    const seq = ++this.statusSeq;
+    const seq = this.statusSeq;
     try {
-      const [avatar, info, remote] = await Promise.all([
-        cfg.hoverAvatars
-          ? found.commit.isUncommitted
-            ? this.avatars.avatarFor(ctx.userName ?? "You", ctx.userEmail ?? "")
-            : this.avatars.avatarFor(found.commit.author, found.commit.authorEmail, {
-                repoRoot: ctx.req.repoRoot,
-                sha: found.commit.sha,
-              })
-          : Promise.resolve(undefined),
-        found.commit.isUncommitted
-          ? Promise.resolve({})
-          : commitInfo.get(ctx.req.repoRoot, found.commit.sha),
-        this.services.remotes.remoteFor(ctx.req.repoRoot),
-      ]);
+      const model = await detailsFor(this.services, ctx, found, cfg.hoverAvatars);
       if (seq !== this.statusSeq) return;
       this.statusItem.tooltip = trusted(
-        renderDetails(modelFor(ctx, found, info, avatar, remote), { variant: "commit" }),
+        renderDetails(model, {
+          variant: "commit",
+          format: cfg.statusBarTooltipFormat,
+          showBody: cfg.hoverShowBody,
+        }),
       );
     } catch (error) {
       log().warn(`status tooltip: ${error instanceof Error ? error.message : String(error)}`);
@@ -260,10 +284,11 @@ export class BlameHud implements vscode.Disposable {
 
   private clear(editor: vscode.TextEditor, isActive: boolean): void {
     this.clearDecoration(editor);
-    if (isActive) this.statusItem.hide();
+    if (isActive) this.hideStatus();
   }
 
   dispose(): void {
+    this.cancelStatus();
     clearInterval(this.agoTimer);
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();

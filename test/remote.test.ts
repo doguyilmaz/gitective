@@ -3,11 +3,11 @@ import { commitUrl, parseRemote } from "../src/core/remote";
 
 describe("parseRemote", () => {
   test("github, gitlab, bitbucket in https, ssh and scp forms", () => {
-    expect(parseRemote("https://github.com/doguyilmaz/gitective.git")).toEqual({
+    expect(parseRemote("https://github.com/sample-team/gitective.git")).toEqual({
       host: "github",
-      owner: "doguyilmaz",
+      owner: "sample-team",
       repo: "gitective",
-      webBase: "https://github.com/doguyilmaz/gitective",
+      webBase: "https://github.com/sample-team/gitective",
     });
     expect(parseRemote("git@gitlab.com:group/proj.git")?.host).toBe("gitlab");
     expect(parseRemote("ssh://git@bitbucket.org/team/repo.git")?.host).toBe("bitbucket");
@@ -15,10 +15,13 @@ describe("parseRemote", () => {
   });
 
   test("unknown hosts and malformed urls are rejected", () => {
-    expect(parseRemote("https://git.corp.internal/a/b.git")).toBeUndefined();
+    expect(parseRemote("https://git.example.org/a/b.git")).toBeUndefined();
     expect(parseRemote("https://github.com/only-owner")).toBeUndefined();
     expect(parseRemote("https://evilgithub.com/a/b")).toBeUndefined();
     expect(parseRemote("")).toBeUndefined();
+    for (const project of ["..", "repo#anchor", "repo?query", "bad path", "name)"]) {
+      expect(parseRemote(`https://github.com/team/${project}`)).toBeUndefined();
+    }
   });
 });
 

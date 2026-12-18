@@ -20,11 +20,29 @@ export function formatAgo(epochSec: number, nowMs = Date.now()): string {
 
 export type DateStyle = "short" | "medium" | "long" | "full";
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatter(locale: string | undefined, dateStyle: DateStyle, withTime: boolean) {
+  const key = JSON.stringify([locale, dateStyle, withTime]);
+  let value = formatters.get(key);
+  if (!value) {
+    const options: Intl.DateTimeFormatOptions = {
+      dateStyle,
+      timeStyle: withTime ? "short" : undefined,
+    };
+    try {
+      value = new Intl.DateTimeFormat(locale, options);
+    } catch {
+      value = new Intl.DateTimeFormat(undefined, { ...options, dateStyle: "medium" });
+    }
+    formatters.set(key, value);
+  }
+  return value;
+}
+
 export function formatDate(epochSec: number, locale?: string, style: DateStyle = "medium"): string {
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: style,
-    timeStyle: "short",
-  }).format(new Date(epochSec * 1000));
+  if (!Number.isFinite(epochSec) || Math.abs(epochSec) > 8.64e12) return "Unknown date";
+  return formatter(locale, style, true).format(epochSec * 1000);
 }
 
 export function formatDateOnly(
@@ -32,5 +50,6 @@ export function formatDateOnly(
   locale?: string,
   style: DateStyle = "medium",
 ): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: style }).format(new Date(epochSec * 1000));
+  if (!Number.isFinite(epochSec) || Math.abs(epochSec) > 8.64e12) return "Unknown date";
+  return formatter(locale, style, false).format(epochSec * 1000);
 }

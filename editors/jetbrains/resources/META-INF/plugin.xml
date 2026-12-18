@@ -1,0 +1,18 @@
+<idea-plugin>
+  <id>dev.gitective.intellij</id>
+  <name>Gitective</name>
+  <version>@VERSION@</version>
+  <vendor>Gitective</vendor>
+  <description>Show Git blame, commit details and history at the caret using the local Gitective CLI.</description>
+  <idea-version since-build="261"/>
+  <depends>com.intellij.modules.platform</depends>
+  <actions>
+    <group id="Gitective.Menu" text="Gitective" popup="true">
+      <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+      <action id="Gitective.Blame" class="dev.gitective.Blame" text="Blame Line"/>
+      <action id="Gitective.Inspect" class="dev.gitective.Inspect" text="Inspect Commit"/>
+      <action id="Gitective.History" class="dev.gitective.History" text="Line History"/>
+      <action id="Gitective.FileHistory" class="dev.gitective.FileHistory" text="File History"/>
+    </group>
+  </actions>
+</idea-plugin>

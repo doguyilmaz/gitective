@@ -1,18 +1,26 @@
 import * as vscode from "vscode";
-import { AvatarService } from "../avatarService";
 import { getConfig } from "../config";
 import type { LineBlame } from "../core/blame";
 import { lineBlameAt } from "../core/blame";
-import { hunkForLine, lineAtInHunk, parseUnifiedDiff } from "../core/hunk";
+import { hunkForLine, lineAtInHunk, parseUnifiedDiff, type Hunk } from "../core/hunk";
 import type { DocContext } from "../docContext";
 import { contextForDocument } from "../docContext";
+import { trimOutputs } from "../git/outputCache";
 import { GitError, runGit } from "../git/run";
-import { commitInfo, modelFor, trusted } from "../hover/model";
-import { renderChanges, renderDetails } from "../hover/render";
+import { detailsFor, trusted } from "../hover/model";
+import { shortSha } from "../core/sanitize";
+import { targetFor } from "../commands/lineActions";
+import { commandUri, renderChanges, renderDetails } from "../hover/render";
 import { log } from "../log";
 import type { Services } from "../services";
 
 const DIFF_CACHE_LIMIT = 32;
+const MAX_DIFF_CHARS = 8 * 1024 * 1024;
+
+interface DiffEntry {
+  promise: Promise<Hunk[] | undefined>;
+  outputLength: number;
+}
 
 interface ResolvedLine {
   ctx: DocContext;
@@ -32,7 +40,7 @@ async function resolveLine(
   const ctx = await contextForDocument(doc, services.resolver);
   if (!ctx || token.isCancellationRequested) return undefined;
   const blame = await services.blame.getBlame(ctx.req);
-  if (!blame || token.isCancellationRequested) return undefined;
+  if (!blame || token.isCancellationRequested || doc.version !== ctx.req.version) return undefined;
   const found = lineBlameAt(blame, position.line + 1);
   return found && { ctx, found };
 }
@@ -52,11 +60,7 @@ function overAnnotation(
 }
 
 export class BlameHoverProvider implements vscode.HoverProvider {
-  private readonly avatars: AvatarService;
-
-  constructor(private readonly services: Services) {
-    this.avatars = new AvatarService(services.remotes, services.avatarCache);
-  }
+  constructor(private readonly services: Services) {}
 
   async provideHover(
     doc: vscode.TextDocument,
@@ -68,24 +72,11 @@ export class BlameHoverProvider implements vscode.HoverProvider {
     const { ctx, found } = resolved;
     const cfg = getConfig();
 
-    const [avatar, info, remote] = await Promise.all([
-      cfg.hoverAvatars
-        ? found.commit.isUncommitted
-          ? this.avatars.avatarFor(ctx.userName ?? "You", ctx.userEmail ?? "")
-          : this.avatars.avatarFor(found.commit.author, found.commit.authorEmail, {
-              repoRoot: ctx.req.repoRoot,
-              sha: found.commit.sha,
-            })
-        : Promise.resolve(undefined),
-      found.commit.isUncommitted
-        ? Promise.resolve({})
-        : commitInfo.get(ctx.req.repoRoot, found.commit.sha),
-      this.services.remotes.remoteFor(ctx.req.repoRoot),
-    ]);
-    if (token.isCancellationRequested) return undefined;
+    const model = await detailsFor(this.services, ctx, found, cfg.hoverAvatars);
+    if (token.isCancellationRequested || doc.version !== ctx.req.version) return undefined;
 
     return new vscode.Hover(
-      trusted(renderDetails(modelFor(ctx, found, info, avatar, remote))),
+      trusted(renderDetails(model, { format: cfg.hoverFormat, showBody: cfg.hoverShowBody })),
       doc.lineAt(position.line).range,
     );
   }
@@ -94,7 +85,7 @@ export class BlameHoverProvider implements vscode.HoverProvider {
 // a second, independent provider: its result renders as a separate hover
 // section with its own copy scope
 export class BlameChangesHoverProvider implements vscode.HoverProvider {
-  private readonly diffCache = new Map<string, Promise<string | undefined>>();
+  private readonly diffCache = new Map<string, DiffEntry>();
 
   constructor(private readonly services: Services) {}
 
@@ -108,14 +99,22 @@ export class BlameChangesHoverProvider implements vscode.HoverProvider {
     const { ctx, found } = resolved;
     const cfg = getConfig();
 
-    const [diffLine, info] = await Promise.all([
-      cfg.hoverShowChanges ? this.diffLineFor(ctx, found) : Promise.resolve(undefined),
-      commitInfo.get(ctx.req.repoRoot, found.commit.sha),
-    ]);
-    if (token.isCancellationRequested) return undefined;
+    const diffLine = cfg.hoverShowChanges ? await this.diffLineFor(ctx, found) : undefined;
+    if (token.isCancellationRequested || doc.version !== ctx.req.version) return undefined;
 
+    const target = targetFor(ctx, found);
+    const changes = commandUri("gitective.compareWithPrevious", target);
     return new vscode.Hover(
-      trusted(renderChanges(modelFor(ctx, found, info), diffLine)),
+      trusted(
+        renderChanges(
+          {
+            sha: shortSha(target.sha),
+            previousShortSha: target.previousSha && shortSha(target.previousSha),
+            links: { changes },
+          },
+          diffLine,
+        ),
+      ),
       doc.lineAt(position.line).range,
     );
   }
@@ -123,25 +122,49 @@ export class BlameChangesHoverProvider implements vscode.HoverProvider {
   private async diffLineFor(ctx: DocContext, found: LineBlame): Promise<string | undefined> {
     const diff = await this.diffFor(ctx.req.repoRoot, found.commit.sha, found.commit.filename);
     if (!diff) return undefined;
-    const hunk = hunkForLine(parseUnifiedDiff(diff), found.line.origLine);
+    const hunk = hunkForLine(diff, found.line.origLine);
     return hunk && lineAtInHunk(hunk, found.line.origLine);
   }
 
   // shared cached promise: never bound to one hover's cancellation signal;
   // -m --first-parent keeps merge commits parseable as plain unified diffs
-  private diffFor(repoRoot: string, sha: string, path: string): Promise<string | undefined> {
-    const key = `${repoRoot} ${sha} ${path}`;
+  private diffFor(repoRoot: string, sha: string, path: string): Promise<Hunk[] | undefined> {
+    const key = JSON.stringify([repoRoot, sha, path]);
     const cached = this.diffCache.get(key);
-    if (cached) return cached;
-    const promise = runGit(
-      ["show", sha, "-m", "--first-parent", "--format=", "--unified=3", "--", path],
-      { cwd: repoRoot },
-    ).catch((error: unknown) => {
+    if (cached) {
       this.diffCache.delete(key);
-      if (error instanceof GitError) log().warn(`hover changes: ${error.message}`);
-      return undefined;
-    });
-    this.diffCache.set(key, promise);
+      this.diffCache.set(key, cached);
+      return cached.promise;
+    }
+    const promise = runGit(
+      [
+        "show",
+        sha,
+        "-m",
+        "--first-parent",
+        "--format=",
+        "--unified=3",
+        "--no-color",
+        "--no-ext-diff",
+        "--",
+        path,
+      ],
+      { cwd: repoRoot },
+    )
+      .then((output) => {
+        if (this.diffCache.get(key) === entry) {
+          entry.outputLength = output.length;
+          trimOutputs(this.diffCache, MAX_DIFF_CHARS);
+        }
+        return parseUnifiedDiff(output);
+      })
+      .catch((error: unknown) => {
+        if (this.diffCache.get(key) === entry) this.diffCache.delete(key);
+        if (error instanceof GitError) log().warn(`hover changes: ${error.message}`);
+        return undefined;
+      });
+    const entry: DiffEntry = { promise, outputLength: 0 };
+    this.diffCache.set(key, entry);
     while (this.diffCache.size > DIFF_CACHE_LIMIT) {
       const oldest = this.diffCache.keys().next().value;
       if (oldest === undefined) break;

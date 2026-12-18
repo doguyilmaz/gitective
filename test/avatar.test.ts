@@ -3,7 +3,7 @@ import { avatarDataUri, initialsFor } from "../src/core/avatar";
 
 describe("initialsFor", () => {
   test("takes up to two word initials", () => {
-    expect(initialsFor("Dogu Yilmaz")).toBe("DY");
+    expect(initialsFor("Sam Example")).toBe("SE");
     expect(initialsFor("Alice")).toBe("A");
     expect(initialsFor("Mary Jane Watson")).toBe("MJ");
   });

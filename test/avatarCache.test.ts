@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { utimes, writeFile } from "node:fs/promises";
+import { tempDir } from "./helpers";
 import { join } from "node:path";
 import { AvatarDiskCache } from "../src/avatarCache";
 
@@ -9,14 +9,14 @@ const INFO = { dataUri: URI, profileUrl: "https://github.com/alice" };
 
 describe("AvatarDiskCache", () => {
   test("round-trips and reports fresh", async () => {
-    const cache = new AvatarDiskCache(join(await mkdtemp(join(tmpdir(), "wd-av-")), "nested"));
+    const cache = new AvatarDiskCache(join(await tempDir(), "nested"));
     expect(await cache.get("alice@example.com")).toBeUndefined();
     await cache.set("alice@example.com", INFO);
     expect(await cache.get("alice@example.com")).toEqual({ info: INFO, fresh: true });
   });
 
   test("old entries are returned but marked stale", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "wd-av-"));
+    const dir = await tempDir();
     const cache = new AvatarDiskCache(dir);
     await cache.set("bob@example.com", { dataUri: URI });
     const { readdir } = await import("node:fs/promises");
@@ -27,7 +27,7 @@ describe("AvatarDiskCache", () => {
   });
 
   test("garbage files and unwritable dirs are tolerated", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "wd-av-"));
+    const dir = await tempDir();
     const cache = new AvatarDiskCache(dir);
     await cache.set("x@example.com", { dataUri: URI });
     const { readdir } = await import("node:fs/promises");
@@ -40,7 +40,7 @@ describe("AvatarDiskCache", () => {
   });
 
   test("legacy plain data-uri files still load", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "wd-av-"));
+    const dir = await tempDir();
     const cache = new AvatarDiskCache(dir);
     await cache.set("legacy@example.com", { dataUri: URI });
     const { readdir } = await import("node:fs/promises");

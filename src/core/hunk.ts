@@ -1,52 +1,45 @@
 export interface Hunk {
   header: string;
-  lines: string[];
   newStart: number;
   newCount: number;
+  diff: string;
+  offsets: number[];
 }
 
-const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+const HUNK_RE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 
+// Index only lines present in the new file. Keep one patch string and slice
+// the requested line on demand, even for an entire file added in one hunk.
 export function parseUnifiedDiff(diff: string): Hunk[] {
   const hunks: Hunk[] = [];
-  let current: (Hunk & { remainingOld: number; remainingNew: number }) | undefined;
-
-  for (const line of diff.split("\n")) {
-    const header = HUNK_RE.exec(line);
-    if (header) {
-      current = {
-        header: line,
-        lines: [],
-        newStart: Number(header[3]),
-        newCount: header[4] === undefined ? 1 : Number(header[4]),
-        remainingOld: header[2] === undefined ? 1 : Number(header[2]),
-        remainingNew: header[4] === undefined ? 1 : Number(header[4]),
-      };
-      hunks.push(current);
-      continue;
+  let current: Hunk | undefined;
+  for (let start = 0; start < diff.length;) {
+    const end = diff.indexOf("\n", start);
+    const kind = diff[start];
+    if (kind === "@") {
+      const header = diff.slice(start, end === -1 ? undefined : end);
+      const match = HUNK_RE.exec(header);
+      if (match) {
+        current = {
+          header,
+          newStart: Number(match[1]),
+          newCount: match[2] === undefined ? 1 : Number(match[2]),
+          diff,
+          offsets: [],
+        };
+        hunks.push(current);
+      }
+    } else if (
+      current &&
+      current.offsets.length < current.newCount &&
+      (kind === " " || kind === "+")
+    ) {
+      current.offsets.push(start);
     }
-    if (!current || (current.remainingOld <= 0 && current.remainingNew <= 0)) continue;
-
-    const kind = line[0];
-    if (kind === " ") {
-      current.remainingOld--;
-      current.remainingNew--;
-    } else if (kind === "-") {
-      current.remainingOld--;
-    } else if (kind === "+") {
-      current.remainingNew--;
-    } else if (kind !== "\\") {
-      continue;
-    }
-    current.lines.push(line);
+    if (end === -1) break;
+    start = end + 1;
   }
-
-  return hunks.map(({ header, lines, newStart, newCount }) => ({
-    header,
-    lines,
-    newStart,
-    newCount,
-  }));
+  return hunks;
 }
 
 export function hunkForLine(hunks: Hunk[], line: number): Hunk | undefined {
@@ -54,13 +47,8 @@ export function hunkForLine(hunks: Hunk[], line: number): Hunk | undefined {
 }
 
 export function lineAtInHunk(hunk: Hunk, line: number): string | undefined {
-  let newLine = hunk.newStart;
-  for (const text of hunk.lines) {
-    const kind = text[0];
-    if (kind === " " || kind === "+") {
-      if (newLine === line) return text;
-      newLine++;
-    }
-  }
-  return undefined;
+  const start = hunk.offsets[line - hunk.newStart];
+  if (start === undefined) return undefined;
+  const end = hunk.diff.indexOf("\n", start);
+  return hunk.diff.slice(start, end === -1 ? undefined : end);
 }

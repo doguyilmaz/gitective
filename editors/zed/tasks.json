@@ -1,0 +1,38 @@
+[
+  {
+    "label": "Gitective: Blame line (saved file)",
+    "command": "gitective",
+    "args": ["blame", "--zed=line"],
+    "save": "none",
+    "reveal": "no_focus",
+    "show_command": false,
+    "show_summary": false
+  },
+  {
+    "label": "Gitective: Inspect commit (saved file)",
+    "command": "gitective",
+    "args": ["inspect", "--zed=line"],
+    "save": "none",
+    "reveal": "no_focus",
+    "show_command": false,
+    "show_summary": false
+  },
+  {
+    "label": "Gitective: Line history (saved file)",
+    "command": "gitective",
+    "args": ["history", "--zed=line"],
+    "save": "none",
+    "reveal": "no_focus",
+    "show_command": false,
+    "show_summary": false
+  },
+  {
+    "label": "Gitective: File history",
+    "command": "gitective",
+    "args": ["history", "--zed=file"],
+    "save": "none",
+    "reveal": "no_focus",
+    "show_command": false,
+    "show_summary": false
+  }
+]

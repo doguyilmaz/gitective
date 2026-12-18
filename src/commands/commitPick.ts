@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { EMPTY_SHA } from "../core/revUri";
 import type { FileChange, LogEntry } from "../core/gitLog";
 import { parseNameStatus } from "../core/gitLog";
-import { isValidSha, shortSha } from "../core/sanitize";
+import { escapeCodicons, isValidSha, shortSha } from "../core/sanitize";
 import { formatAgo } from "../core/time";
 import { GitError, runGit } from "../git/run";
 import { openRevisionDocument } from "../language";
@@ -15,9 +15,9 @@ export interface CommitPickItem extends vscode.QuickPickItem {
 
 export function commitItems(entries: LogEntry[]): CommitPickItem[] {
   return entries.map((entry) => ({
-    label: `$(git-commit) ${entry.subject}`,
+    label: `$(git-commit) ${escapeCodicons(entry.subject)}`,
     description: shortSha(entry.sha),
-    detail: `${entry.author}, ${formatAgo(entry.authorTime)}`,
+    detail: `${escapeCodicons(entry.author)}, ${formatAgo(entry.authorTime)}`,
     alwaysShow: true,
     entry,
   }));
@@ -42,17 +42,25 @@ export async function openDiffForChange(
   repoRoot: string,
   sha: string,
   change: FileChange,
+  workingPath = change.path,
 ): Promise<void> {
   const parent = await parentSha(repoRoot, sha);
   const oldPath = change.oldPath ?? change.path;
   const added = change.status === "A" || parent === undefined;
   const deleted = change.status === "D";
-  const left = added
-    ? toRevUri({ repoRoot, sha: EMPTY_SHA, relPath: change.path })
-    : toRevUri({ repoRoot, sha: parent, relPath: oldPath });
-  const right = deleted
-    ? toRevUri({ repoRoot, sha: EMPTY_SHA, relPath: change.path })
-    : toRevUri({ repoRoot, sha, relPath: change.path });
+  const left = toRevUri({
+    repoRoot,
+    sha: added ? EMPTY_SHA : parent,
+    relPath: oldPath,
+    workingPath,
+  });
+  const right = toRevUri({
+    repoRoot,
+    sha: deleted ? EMPTY_SHA : sha,
+    deletedAt: deleted ? sha : undefined,
+    relPath: change.path,
+    workingPath,
+  });
   await Promise.all([
     openRevisionDocument(left, change.path),
     openRevisionDocument(right, change.path),
@@ -91,7 +99,7 @@ export async function showCommitFiles(repoRoot: string, sha: string): Promise<vo
     change: FileChange;
   }
   const items: FileItem[] = changes.map((change) => ({
-    label: `$(${STATUS_ICONS[change.status] ?? "file"}) ${change.path}`,
+    label: `$(${STATUS_ICONS[change.status] ?? "file"}) ${escapeCodicons(change.path)}`,
     description: change.status,
     change,
   }));

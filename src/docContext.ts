@@ -5,7 +5,6 @@ import { EMPTY_SHA } from "./core/revUri";
 import type { BlameRequest } from "./git/blameService";
 import type { RepoInfo, RepoResolver } from "./git/repository";
 import { relPath } from "./git/repository";
-import { runGit } from "./git/run";
 import { fromRevUri, REV_SCHEME } from "./uris";
 
 export const BLAMEABLE_SCHEMES = ["file", REV_SCHEME, "git"] as const;
@@ -13,6 +12,7 @@ export const BLAMEABLE_SCHEMES = ["file", REV_SCHEME, "git"] as const;
 export interface DocContext {
   req: BlameRequest;
   isRevision: boolean;
+  workingPath?: string;
   userName?: string;
   userEmail?: string;
 }
@@ -23,7 +23,10 @@ function workingRequest(doc: vscode.TextDocument, info: RepoInfo, fsPath: string
     version: doc.version,
     repoRoot: info.root,
     relPath: relPath(info.root, join(info.realDir, basename(fsPath))),
-    contents: () => doc.getText(),
+    // The editor strips the BOM. Prefer Git's own bytes for a saved file,
+    // but always use the virtual buffer for index comparisons.
+    contents: doc.uri.scheme === "file" && !doc.isDirty ? undefined : () => doc.getText(),
+    restoreBOM: doc.uri.scheme === "file" && doc.isDirty,
   };
 }
 
@@ -48,6 +51,7 @@ export async function contextForDocument(
     const info = await resolver.repoForDir(ref.repoRoot);
     return {
       isRevision: true,
+      workingPath: ref.workingPath,
       userName: info?.userName,
       userEmail: info?.userEmail,
       req: {
@@ -71,10 +75,6 @@ export async function contextForDocument(
     if (parsed.ref.kind === "working") {
       return { ...base, isRevision: false, req: workingRequest(doc, info, parsed.path) };
     }
-    const sha =
-      parsed.ref.ref === "HEAD"
-        ? (await runGit(["rev-parse", "HEAD"], { cwd: info.root })).trim()
-        : parsed.ref.ref;
     return {
       ...base,
       isRevision: true,
@@ -83,7 +83,7 @@ export async function contextForDocument(
         version: doc.version,
         repoRoot: info.root,
         relPath: relPath(info.root, join(info.realDir, basename(parsed.path))),
-        sha,
+        sha: parsed.ref.ref,
       },
     };
   }

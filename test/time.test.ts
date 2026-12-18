@@ -46,6 +46,15 @@ describe("formatAgo", () => {
 });
 
 describe("formatDate", () => {
+  test("unsupported dates do not throw in the editor", () => {
+    expect(formatDate(Number.NaN)).toBe("Unknown date");
+    expect(formatDate(1e16)).toBe("Unknown date");
+  });
+
+  test("invalid locales fall back to the system locale", () => {
+    expect(formatDate(1755477840, "not_a_locale")).toBe(formatDate(1755477840));
+  });
+
   test("renders a locale date with time", () => {
     const out = formatDate(1755477840, "en-US");
     expect(out).toContain("2025");

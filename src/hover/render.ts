@@ -1,3 +1,4 @@
+import { renderTemplate, type TemplateValues } from "../core/template";
 import { encodePng } from "../core/png";
 import { escapeCodicons, escapeMarkdown } from "../core/sanitize";
 
@@ -42,15 +43,10 @@ const SIGNATURE_ICON: Record<HoverSignatureStatus, { icon: string; color: string
   bad: { icon: "workspace-untrusted", color: "var(--vscode-errorForeground)" },
 };
 
-export interface HoverModel {
-  author: string;
+export interface HoverModel extends TemplateValues {
   authorUrl?: string;
   signature?: HoverSignature;
-  ago: string;
-  date: string;
-  summary: string;
   body?: string;
-  shortSha: string;
   previousShortSha?: string;
   avatarSrc?: string;
   isUncommitted: boolean;
@@ -95,7 +91,7 @@ export function avatarBlock(src: string, line1: string, line2: string): string {
   return [
     `<img src="${src}" width="${AVATAR_SIZE}" height="${AVATAR_SIZE}" align="left">`,
     `<img src="${GUTTER_URI}" width="${GUTTER_WIDTH}" height="${AVATAR_SIZE}" align="left">`,
-    `${line1}<br>${line2}`,
+    [line1, line2].filter(Boolean).join("<br>"),
   ].join("");
 }
 
@@ -106,20 +102,35 @@ function attr(text: string): string {
 // only a plain github profile url may become a link; anything else stays text
 const PROFILE_URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9-]+$/;
 
-function authorLine(model: HoverModel): string {
+function authorLine(model: HoverModel, format?: string): string {
   const name = safeText(model.author);
   const url = model.authorUrl && PROFILE_URL_RE.test(model.authorUrl) ? model.authorUrl : undefined;
   const linked = url ? `[${name}](${url} "Open profile")` : name;
   const badge = model.signature
     ? ` <span style="color:${SIGNATURE_ICON[model.signature.status].color};" title="${attr(model.signature.label)}">$(${SIGNATURE_ICON[model.signature.status].icon})</span>`
     : "";
+  if (format) {
+    const { author, authorEmail, ago, agoOrDate, date, message, sha } = model;
+    const text = renderTemplate(format, {
+      author,
+      authorEmail,
+      ago,
+      agoOrDate,
+      date,
+      message,
+      sha,
+    });
+    return text.split(/\r?\n/).map(safeText).join("<br>") + badge;
+  }
   return [`<strong>${linked}</strong>${badge}`, model.ago, safeText(model.date)].join(
     " &nbsp;·&nbsp; ",
   );
 }
 
 function header(model: HoverModel, line1: string, line2: string): string {
-  return model.avatarSrc ? avatarBlock(model.avatarSrc, line1, line2) : `${line1}<br>${line2}`;
+  return model.avatarSrc
+    ? avatarBlock(model.avatarSrc, line1, line2)
+    : [line1, line2].filter(Boolean).join("<br>");
 }
 
 const GAP = " &nbsp; ";
@@ -146,7 +157,7 @@ export function statLine(stat: HoverStat): string {
 function actionRow(model: HoverModel): string {
   const groups: string[] = [
     [
-      link(`$(git-commit) ${model.shortSha}`, model.links.inspect, "Inspect commit"),
+      link(`$(git-commit) ${model.sha}`, model.links.inspect, "Inspect commit"),
       link("$(copy)", model.links.copySha, "Copy SHA"),
     ].join(GAP),
     [
@@ -154,8 +165,8 @@ function actionRow(model: HoverModel): string {
         "$(diff)",
         model.links.changes,
         model.previousShortSha
-          ? `Changes ${model.previousShortSha} ↔ ${model.shortSha}`
-          : `Changes: added in ${model.shortSha}`,
+          ? `Changes ${model.previousShortSha} ↔ ${model.sha}`
+          : `Changes: added in ${model.sha}`,
       ),
       link("$(history)", model.links.history, "File history"),
       link("$(list-ordered)", model.links.lineHistory, "Line history"),
@@ -182,6 +193,8 @@ function actionRow(model: HoverModel): string {
 // "line" (editor hover): no stat. "commit" (status bar hover): stat line under the message.
 export interface DetailsOptions {
   variant?: "line" | "commit";
+  format?: string;
+  showBody?: boolean;
 }
 
 export function renderDetails(model: HoverModel, opts: DetailsOptions = {}): string {
@@ -196,25 +209,33 @@ export function renderDetails(model: HoverModel, opts: DetailsOptions = {}): str
       link("$(gear)", model.links.settings, "Gitective settings"),
     ].join(GAP);
     return [
-      header(model, "<strong>You</strong>", "<em>uncommitted changes</em>"),
+      opts.format
+        ? header(model, authorLine(model, opts.format), "")
+        : header(model, "<strong>You</strong>", "<em>uncommitted changes</em>"),
       "---",
       actions,
     ].join("\n\n");
   }
 
-  const line1 = authorLine(model);
-  const summary = safeText(model.summary);
-  const body = model.body ? [model.body.split("\n").map(safeText).join("<br>")] : [];
+  const line1 = authorLine(model, opts.format);
+  const summary = opts.format ? "" : safeText(model.message);
+  const body =
+    opts.showBody !== false && model.body
+      ? [model.body.split("\n").map(safeText).join("<br>")]
+      : [];
   const stat = opts.variant === "commit" && model.stat ? [statLine(model.stat)] : [];
   return [header(model, line1, summary), ...body, ...stat, "---", actionRow(model)].join("\n\n");
 }
 
-export function renderChanges(model: HoverModel, diffLine?: string): string {
+export function renderChanges(
+  model: Pick<HoverModel, "sha" | "previousShortSha"> & { links: Pick<HoverLinks, "changes"> },
+  diffLine?: string,
+): string {
   const parts: string[] = [];
   if (diffLine !== undefined) parts.push(fence([diffLine]));
   const label = model.previousShortSha
-    ? `Changes ${model.previousShortSha} ↔ ${model.shortSha}`
-    : `Changes — added in ${model.shortSha}`;
+    ? `Changes ${model.previousShortSha} ↔ ${model.sha}`
+    : `Changes — added in ${model.sha}`;
   parts.push(link(label, model.links.changes, "Open the side-by-side diff"));
   return parts.join("\n\n");
 }
