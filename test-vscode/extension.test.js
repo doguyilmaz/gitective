@@ -1,17 +1,15 @@
 const assert = require("node:assert");
 const cp = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const vscode = require("vscode");
 
 const manifest = require("../package.json");
 const extensionId = `${manifest.publisher}.${manifest.name}`;
-const fixtures = [];
+const fixtures = process.env.GITECTIVE_TEST_ROOT;
 
 function makeRepo() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gitective-e2e-")));
-  fixtures.push(dir);
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(fixtures, "repo-")));
   const git = (...args) =>
     cp
       .execFileSync("git", args, {
@@ -51,15 +49,8 @@ suite("gitective", () => {
   const set = (key, value) => config().update(key, value, vscode.ConfigurationTarget.Global);
   suiteSetup(() => set("hover.avatars", false));
   suiteTeardown(async () => {
-    try {
-      // Stop editor refreshes before restoring settings and deleting their repositories.
-      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      await set("hover.avatars", undefined);
-    } finally {
-      for (const dir of fixtures) {
-        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
-      }
-    }
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await set("hover.avatars", undefined);
   });
 
   test("activates and registers every command", async () => {
