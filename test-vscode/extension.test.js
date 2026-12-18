@@ -51,6 +51,8 @@ suite("gitective", () => {
   suiteSetup(() => set("hover.avatars", false));
   suiteTeardown(async () => {
     try {
+      // Stop editor refreshes before restoring settings and deleting their repositories.
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       await set("hover.avatars", undefined);
     } finally {
       for (const dir of fixtures) {
