@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 256 256" width="512" height="512">
+  <defs>
+    <linearGradient id="frame" x1="0" y1="0" x2=".25" y2="1">
+      <stop stop-color="#746c80"/><stop offset=".32" stop-color="#37333e"/><stop offset=".67" stop-color="#0b0910"/><stop offset="1" stop-color="#514763"/>
+    </linearGradient>
+    <radialGradient id="slate" cx=".32" cy="0" r="1.1">
+      <stop stop-color="#362f41"/><stop offset=".55" stop-color="#191423"/><stop offset="1" stop-color="#100e17"/>
+    </radialGradient>
+    <path id="tile" d="M128 1C184 1 212 1 233 22S255 72 255 128 255 212 234 233 184 255 128 255 44 255 23 234 1 184 1 128 1 44 22 23 72 1 128 1Z"/>
+    <linearGradient id="tail" x1="0" y1=".1" x2=".7" y2=".9">
+      <stop stop-color="#ffde76"/><stop offset=".38" stop-color="#ff9633"/><stop offset=".75" stop-color="#ff5827"/><stop offset="1" stop-color="#bb213f"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="1" x2=".9" y2=".25">
+      <stop stop-color="#7f1032"/><stop offset=".55" stop-color="#f34425"/><stop offset="1" stop-color="#ffab35"/>
+    </linearGradient>
+    <linearGradient id="ear" x1="0" y1="0" x2=".82" y2=".8">
+      <stop stop-color="#ffde72"/><stop offset=".52" stop-color="#ff9823"/><stop offset="1" stop-color="#ff5d1f"/>
+    </linearGradient>
+    <linearGradient id="cream" x1=".2" y1=".3" x2=".55" y2="1">
+      <stop stop-color="#fffcf1"/><stop offset=".63" stop-color="#ffe3b2"/><stop offset="1" stop-color="#e69c79"/>
+    </linearGradient>
+    <linearGradient id="tip" x1="0" y1="0" x2="1" y2=".6">
+      <stop stop-color="#fffbec"/><stop offset="1" stop-color="#ffc87b"/>
+    </linearGradient>
+  </defs>
+  <use xlink:href="#tile" fill="url(#slate)" stroke="url(#frame)" stroke-width="2"/>
+  <path fill="url(#back)" d="M66 183C47 151 56 99 84 72Q103 56 121 56L166 88C105 89 78 184 151 193L168 211Q100 233 66 183Z"/>
+  <path fill="#b5312a" d="M136 68Q145 56 171 35Q177 31 176 40L171 86Z"/>
+  <path fill="url(#cream)" d="M142 133Q136 101 119 91L164 76L216 99Q203 117 169 122Q149 125 142 133Z"/>
+  <path fill="url(#ear)" d="M74 99C90 70 120 62 120 62Q114 31 119 29Q123 26 154 60Q174 63 188 84L215 99Q198 104 182 100C165 96 151 102 142 123C134 95 116 82 74 99Z"/>
+  <path fill="#50192c" d="M130 45Q147 62 150 76L136 68Z"/>
+  <path fill="#211621" d="M161 77L180 86Q165 91 161 77ZM203 94L217 96Q222 99 210 105Q204 103 203 94Z"/>
+  <path fill="#ffbd47" d="M74 99C91 71 120 62 120 62Q99 70 86 95Z"/>
+  <path fill="url(#tail)" d="M92 45C52 97 70 171 123 179Q156 183 175 158L137 158Q154 135 185 134L221 134C218 183 181 223 129 223C32 223 -3 98 92 45Z"/>
+  <path fill="url(#tip)" d="M131 159C145 135 160 133 186 133L221 133C220 155 212 171 201 185Q204 166 194 156L190 165Q183 159 169 159Z"/>
+  <path fill="#ffdda0" d="M92 45C51 75 33 111 39 153Q20 88 92 45Z"/>
+  <path fill="#ff8951" d="M71 128C86 178 135 192 171 162C133 200 80 176 71 128Z"/>
+  <path fill="none" stroke="#211421" stroke-width="6" stroke-linecap="round" d="M53 123C53 207 175 232 198 146H155"/>
+  <path fill="none" stroke="#211421" stroke-width="6" stroke-linecap="round" d="M167 189Q132 209 104 173"/>
+  <g stroke="#211421" stroke-width="6" fill="#fff5cb">
+    <circle cx="53" cy="123" r="8"/>
+    <circle cx="104" cy="173" r="8"/>
+    <circle cx="155" cy="146" r="8"/>
+  </g>
+</svg>

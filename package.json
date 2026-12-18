@@ -1,7 +1,7 @@
 {
   "name": "gitective",
-  "displayName": "Gitective",
-  "description": "Git blame, investigated: inline current-line blame, a calm hover card, a grouped commit menu, real diffs you can walk through, line history.",
+  "displayName": "Gitective — Git Blame & Line History",
+  "description": "See who changed a line, inspect the commit and follow its history through diffs and renames in VS Code.",
   "version": "1.1.0",
   "publisher": "doguyilmaz",
   "license": "MIT",
@@ -15,7 +15,7 @@
   "homepage": "https://github.com/doguyilmaz/gitective#readme",
   "icon": "media/icon.png",
   "galleryBanner": {
-    "color": "#1a1626",
+    "color": "#191423",
     "theme": "dark"
   },
   "engines": {
@@ -36,7 +36,7 @@
     "line history",
     "diff",
     "compare",
-    "gitlens"
+    "file history"
   ],
   "extensionKind": [
     "workspace"

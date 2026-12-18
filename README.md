@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="media/icon.png" width="112" alt="Gitective">
+  <img src="media/icon.png" width="96" alt="Gitective">
 </p>
 
 <h1 align="center">Gitective</h1>
 
-<p align="center"><strong>Git blame, investigated.</strong><br>
-Who touched this line, why, and what else changed with it. Nothing more.</p>
+<p align="center"><strong>Trace a line back to the commit that changed it.</strong><br>
+Git blame, line history and side-by-side diffs in VS Code.</p>
 
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=doguyilmaz.gitective"><img alt="VS Code Marketplace" src="https://badgen.net/vs-marketplace/v/doguyilmaz.gitective?label=Marketplace&color=1a1626"></a>
@@ -13,61 +13,41 @@ Who touched this line, why, and what else changed with it. Nothing more.</p>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-f6c177"></a>
 </p>
 
----
+## Start in VS Code
 
-Most blame tooling comes bundled with sidebars, graphs, accounts, and upsells. Gitective is the
-blame part only, done carefully: the current line's author at the end of the line, a hover card that
-answers the next three questions, and a real VS Code diff one click away. Under 100 KB, zero
-runtime dependencies, no telemetry.
+Install Gitective from the VS Code Marketplace or Open VSX. Open a tracked file in a trusted Git repository and place the cursor on a line.
 
-## Thirty seconds
+![Example showing the author of a timeout change, its hover card and a diff from 2000 to 5000 milliseconds](media/demo.gif)
 
-1. Open any file in a git repository. The gray text after the current line is the blame.
-2. Hover it: author, dates, full message, the exact line change, and actions.
-3. Press <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>b</kbd> for the commit menu; click **Changes** for a real diff.
-4. Inside the diff, use the ← → buttons in the title to walk the file's history, one revision at a time.
+Hover over the annotation to see the original change. Choose **Changes** to open the side-by-side diff. Use the arrows in the title bar to follow the file through earlier revisions, including renames.
 
-## What you get
+- Press **Alt+Shift+H** for the history of the selected line. Both sides of a revision diff support blame.
+- Press **Alt+Shift+B** or click the status bar to inspect the commit, browse its changed files or compare a revision with the working tree.
+- Run **Gitective: Search Commits** from the Command Palette to find a commit. Copy its SHA or open its link on GitHub, GitLab or Bitbucket.
+- Unsaved edits appear as uncommitted. “You” means the commit email matches the Git identity for this repository.
 
-**Inline blame** on the current line, tinted by age (today is amber, last year is gray). Edits you
-haven't saved yet show as uncommitted immediately, never as someone else's commit.
+## Customize VS Code
 
-**Hover card**: avatar, author linked to their GitHub profile, a shield when the commit is signed
-(green if verified), relative and absolute dates, the full commit message, then one compact row of
-actions. A second section shows the blamed line's own diff line, copyable on its own, and a
-`Changes a ↔ b` link to the diff. "You" means the commit email matches this repo's `user.email`.
+For a compact view, add these settings to `settings.json`. Changes apply immediately.
 
-**Commit menu**, one grouped menu per commit: changes in this file, changes vs the working tree, all
-changed files, inspect commit; open or copy the commit link on GitHub, GitLab or Bitbucket; file and
-line history; copy SHA or message; and four git actions that never rewrite history: create branch,
-create tag, revert, checkout detached.
+```json
+{
+  "gitective.inline.format": "${author} · ${agoOrDate}",
+  "gitective.hover.format": "${sha} · ${author}\n${message}",
+  "gitective.hover.showBody": false,
+  "gitective.statusBar.format": "$(git-commit) ${sha}",
+  "gitective.statusBar.tooltipFormat": "${author} · ${date}\n${message}",
+  "gitective.commitMenu.format": "${sha} — ${message}"
+}
+```
 
-**Real diffs**, parent ↔ commit, in the normal VS Code diff editor. Both panes blame themselves, so
-you can hover inside an old revision and keep going back. Snapshot tabs are named `file @ sha` and
-keep syntax highlighting.
+An empty hover template restores the built-in heading with the author profile link.
+The status bar tooltip inherits the editor template unless you set its own. Use Enter in the
+Settings editor or `\n` in JSON for line breaks. Both cards keep their signature badges and actions. Menu titles use the
+commit author's name. The cards and inline text use “You” for the configured Git identity.
 
-**Inspect commit**: a read-only text document with header, message, stat and patch, plus
-"Open side-by-side" lenses on every file. Searchable, copyable, no webview.
-
-**Search and history**: commit search as you type (message, `@author`, SHA), file history, and line
-history: every commit that touched the line under the cursor.
-
-**Status bar**: `You, 1 month ago` at the left edge of the right-hand items. Hover for the full card
-with a colored files/insertions/deletions line; click for the commit menu.
-
-Also: blame works inside VS Code's own Git diffs, `git blame -w` and `.git-blame-ignore-revs` are
-one setting each, and Gitective offers once to switch off VS Code's built-in blame item so you don't
-see two.
-
-## Keys
-
-| Key | Does | When |
-| --- | --- | --- |
-| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>b</kbd> | Commit menu for the current line | editor focused |
-| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>h</kbd> | Line history | editor focused |
-| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>,</kbd> / <kbd>.</kbd> | Older / newer revision | a Gitective revision or diff tab is active |
-
-## Settings
+<details>
+<summary>All VS Code settings and template fields</summary>
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -75,50 +55,63 @@ see two.
 | `gitective.inline.format` | `${author}, ${ago} • ${message}` | Inline template |
 | `gitective.inline.ageTint` | `true` | Tint the annotation by commit age (`gitective.inlineBlame.age1…age5` colors) |
 | `gitective.hover.enabled` | `true` | Blame hover card |
+| `gitective.hover.format` | empty | Replace the rich heading and subject with a plain text template |
+| `gitective.hover.showBody` | `true` | Show the commit body in both cards |
 | `gitective.hover.trigger` | `annotation` | Card over the inline annotation only, or `line` for any line |
-| `gitective.hover.avatars` | `true` | Author avatars (GitHub, Gravatar; cached; initials offline) |
+| `gitective.hover.avatars` | `true` | Author avatars (GitHub or Gravatar with cached images and initials offline) |
 | `gitective.hover.showChanges` | `true` | The blamed line's own diff line in the hover |
 | `gitective.statusBar.enabled` | `true` | Status bar blame (click opens the commit menu) |
 | `gitective.statusBar.format` | `$(git-commit) ${author}, ${ago}` | Status bar template (codicons allowed) |
+| `gitective.statusBar.tooltipFormat` | empty | Override the editor hover template in the status bar tooltip |
+| `gitective.commitMenu.format` | `Commit ${sha} · ${message}` | Commit menu title |
 | `gitective.dateFormat` | `medium` | Absolute date style for `${date}`, `${agoOrDate}`, hover |
 | `gitective.message.maxLength` | `60` | Message truncation for inline and status bar |
 | `gitective.blame.ignoreWhitespace` | `false` | `git blame -w`: reformatting commits stop claiming lines |
 | `gitective.blame.ignoreRevsFile` | `true` | Honor `.git-blame-ignore-revs` at the repo root |
 
-Template tokens: `${author}` `${authorEmail}` `${ago}` `${agoOrDate}` `${date}` `${message}` `${sha}`.
+Templates support `${author}` `${authorEmail}` `${ago}` `${agoOrDate}` `${date}` `${message}` `${sha}`.
 `${agoOrDate}` is relative under 30 days and an absolute date after.
 
-## Commands
+</details>
+
+<details>
+<summary>Keyboard shortcuts and commands</summary>
+
+| Key | Does | When |
+| --- | --- | --- |
+| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>b</kbd> | Commit menu for the current line | editor focused |
+| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>h</kbd> | Line history | editor focused |
+| <kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>,</kbd> / <kbd>.</kbd> | Older / newer revision | a Gitective revision or diff tab is active |
 
 `Gitective:` Commit Menu for Current Line · Inspect Commit · Changes with Previous Revision · Changes
 with Working Tree · Open File at Revision · File History · Line History · Search Commits · Open Commit
 on Remote · Copy Commit Link · Copy Commit SHA · Copy Commit Message · Older / Newer Revision · Toggle
 Inline Blame.
 
-## Compared with
+</details>
 
-| | Gitective | GitLens | VS Code built-in blame |
-| --- | --- | --- | --- |
-| Current-line blame, hover, real diffs | yes | yes | status bar and hover only |
-| Commit menu with safe git actions | yes | yes, plus reset and rebase | no |
-| Line history, file history, search | QuickPicks | sidebar views | no |
-| Sidebars, commit graph, worktrees, AI | no, on purpose | yes | no |
-| Account, telemetry, paid tier | none | yes | none |
-| Size | under 100 KB | tens of MB | built in |
+## Other editors
 
-If you want the graph and the views, GitLens is excellent. If you want blame that stays out of the
-way, this is the tool.
+The local integrations below are experimental and use the Gitective CLI. See the [setup guide](editors/SETUP.md) for build and installation instructions.
+
+| Editor | How to use it | Unsaved text |
+| --- | --- | --- |
+| Neovim | `:GitectiveInline` or a scrollable popup | Included in line queries |
+| JetBrains | **Gitective** in the editor context menu | Included in line queries |
+| Zed | Run `task: spawn` and select a Gitective task | Uses the saved file |
 
 ## Privacy
 
-No telemetry. Git runs locally. The only network use is author avatars: GitHub via the repo's
-`origin` (reusing an existing VS Code GitHub session, never prompting), then Gravatar, cached locally
-for a week, with initials drawn when nothing is cached. Set `gitective.hover.avatars` to `false` and
-Gitective never touches the network.
+Git runs locally. Gitective collects no telemetry. With avatars enabled, moving the cursor can
+trigger an avatar request for the status bar tooltip before you hover. Gitective may look up
+the repository and commit on GitHub using an existing VS Code session. GitHub noreply addresses
+use the account ID or login. Gravatar receives a SHA-256 hash of the normalized email address.
+Images are cached locally for a week. Set `gitective.hover.avatars` to `false` to disable avatar
+requests in both cards. A user-level opt-out also applies when a workspace enables avatars.
 
 ## Requirements
 
-- `git` on your PATH. Files larger than 5 MB are not blamed.
+- VS Code 1.85.0 or later and `git` on your PATH. Saved files over 5 MiB and unsaved buffers over 5 MiB in UTF-8 are skipped.
 - Untrusted and virtual workspaces are not supported (Gitective runs git in your workspace).
 
 ## Contributing
