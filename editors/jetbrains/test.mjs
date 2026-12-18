@@ -13,7 +13,7 @@ try {
   await commitFile(repo, name, "old\nsecond\nthird\n", "initial");
   await commitFile(repo, name, saved, "latest");
   const packaged = process.argv.includes("--distribution");
-  const version = JSON.parse(await readFile("package.json", "utf8")).version;
+  const { version, publisher } = JSON.parse(await readFile("package.json", "utf8"));
   const plugin = join(repo, "gitective");
   if (packaged) {
     execFileSync("unzip", [
@@ -88,7 +88,7 @@ try {
           (dir) => `-Didea.${dir}.path=${join(repo, dir)}`,
         ),
         `-Dplugin.path=${packaged ? plugin : jar}`,
-        "-Didea.required.plugins.id=dev.gitective.history",
+        `-Didea.required.plugins.id=com.${publisher}.gitective`,
         `-Dtest.fixture=${join(repo, name)}`,
         "-cp",
         [classes, libs].join(delimiter),

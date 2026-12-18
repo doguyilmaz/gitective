@@ -51,7 +51,7 @@ All five must pass before a PR. For changes to the shared Git code, also run `bu
 
 ## Distribution
 
-Run `python3 -B scripts/marketplace.py` to prepare the proposed GitHub metadata, JetBrains listing fields and Package Control entry in `dist/listings`. The Package Control entry uses GitHub release assets and belongs in the channel’s `repository/g.json`. The first JetBrains upload is manual. Add the vendor’s verified contact details in Marketplace.
+Run `python3 -B scripts/marketplace.py` to prepare the proposed GitHub metadata, JetBrains listing fields and Package Control entry in `dist/listings`. The Package Control entry uses GitHub release assets and belongs in the channel’s `repository/g.json`. The first JetBrains upload is manual. Set `GITECTIVE_VENDOR_NAME` locally and as a repository variable for the public display name. Without it, builds use the publisher ID. The JetBrains plugin ID and vendor URL use the existing publisher namespace.
 
 **Prepare release** runs manually. Its default builds five native targets and a VSIX without publishing. Creating a GitHub release requires an existing matching tag, a changelog heading with the released version, the publish checkbox and the same tag typed into the confirmation field. Public releases omit JetBrains packages unless `include_jetbrains` is selected and every platform ZIP passes Plugin Verifier. Protect the `github-release` environment with required reviewers.
 

@@ -5,9 +5,10 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
-from release import ROOT, TARGETS, VERSION, archive, check_arch, check_engine, check_plugin
+from release import ROOT, TARGETS, VERSION, PLUGIN_ID, VENDOR_URL, archive, check_arch, check_engine, check_plugin
 from neovim import generate
 
 
@@ -37,17 +38,19 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_engine(bundle, "gitective", "darwin-arm64")
 
+    @patch("release.VENDOR_NAME", "Sample Studio")
     def test_plugin_constraints_must_match_the_actual_binary(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / archive("jetbrains", "linux-arm64")
 
-            def package(*constraints):
+            def package(*constraints, plugin_id=PLUGIN_ID, vendor="Sample Studio"):
                 jar = io.BytesIO()
                 with ZipFile(jar, "w") as plugin:
                     deps = "".join(f'<plugin id="com.intellij.modules.{c}"/>' for c in ("platform", *constraints))
                     plugin.writestr("META-INF/pluginIcon.svg", "<svg/>")
                     plugin.writestr("META-INF/plugin.xml", (
-                        f"<idea-plugin><id>dev.gitective.history</id><version>{VERSION}</version>"
+                        f"<idea-plugin><id>{plugin_id}</id><version>{VERSION}</version>"
+                        f'<vendor url="{VENDOR_URL}">{vendor}</vendor>'
                         f"<dependencies>{deps}</dependencies></idea-plugin>"
                     ))
                 with ZipFile(path, "w") as bundle:
@@ -60,6 +63,10 @@ class ReleaseTests(unittest.TestCase):
             check_plugin(path, "linux-arm64")
             with self.assertRaisesRegex(ValueError, "Unexpected executable"):
                 check_plugin(path, "linux-x64")
+            for bad in ({"plugin_id": "invalid.test"}, {"vendor": "Other Studio"}):
+                package("os.linux", "arch.arm64", **bad)
+                with self.assertRaisesRegex(ValueError, "Wrong JetBrains"):
+                    check_plugin(path, "linux-arm64")
             for constraints in [("os.linux",), ("os.mac", "arch.arm64"), ("os.linux", "arch.x86_64"),
                                 ("os.linux", "arch.arm64", "os.mac")]:
                 package(*constraints)

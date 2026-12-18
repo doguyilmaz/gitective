@@ -94,6 +94,8 @@ jobs:
     needs: verify
     if: inputs.channel == 'jetbrains'
     environment: jetbrains
+    env:
+      GITECTIVE_VENDOR_NAME: ${{ vars.GITECTIVE_VENDOR_NAME }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,8 +115,9 @@ jobs:
           PLATFORM: ${{ inputs.platform }}
         run: |
           test -n "$TOKEN"
+          plugin_id=$(python3 -B -c 'from scripts.release import PLUGIN_ID; print(PLUGIN_ID)')
           curl --fail-with-body --silent --show-error --output /dev/null \
-            -H "Authorization: Bearer $TOKEN" -F xmlId=dev.gitective.history \
+            -H "Authorization: Bearer $TOKEN" -F "xmlId=$plugin_id" \
             -F "file=@gitective-jetbrains-${GITHUB_REF_NAME#v}-$PLATFORM.zip" \
             https://plugins.jetbrains.com/api/updates/upload
 

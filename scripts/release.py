@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import stat
@@ -12,6 +13,10 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
 VERSION = PACKAGE["version"]
+PUBLISHER = PACKAGE["publisher"]
+PLUGIN_ID = f"com.{PUBLISHER}.gitective"
+VENDOR_URL = f"https://{PUBLISHER}.com"
+VENDOR_NAME = os.environ.get("GITECTIVE_VENDOR_NAME", "").strip()
 REPO = PACKAGE["repository"]["url"].removesuffix(".git")
 TARGETS = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "windows-x64")
 FOLDERS = {"cli": "gitective", "neovim": "gitective.nvim", "sublime": "Gitective", "zed": "gitective"}
@@ -90,7 +95,12 @@ def check_plugin(path, target, engine=None):
     deps.extend(node.get("id", "") for node in xml.findall("dependencies/plugin"))
     constraints = [d for d in deps if d.startswith(("com.intellij.modules.os.", "com.intellij.modules.arch."))]
     expected = [f"com.intellij.modules.os.{os_name}", f"com.intellij.modules.arch.{arch}"]
-    if (xml.findtext("id") != "dev.gitective.history" or xml.findtext("version") != VERSION
+    vendor = xml.find("vendor")
+    if (vendor is None or vendor.get("url") != VENDOR_URL or not vendor.text
+            or vendor.text in ("@VENDOR@", PACKAGE["displayName"])
+            or (VENDOR_NAME and vendor.text != VENDOR_NAME)):
+        raise ValueError(f"Wrong JetBrains vendor in {path.name}")
+    if (xml.findtext("id") != PLUGIN_ID or xml.findtext("version") != VERSION
             or "com.intellij.modules.platform" not in deps or sorted(constraints) != sorted(expected)):
         raise ValueError(f"Wrong JetBrains descriptor in {path.name}")
 

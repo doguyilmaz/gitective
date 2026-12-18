@@ -15,7 +15,11 @@ val sdk = providers.environmentVariable("IDEA_HOME").orNull?.takeIf { it.isNotBl
 val ideaVersion = "2026.1.3"
 val nativeDir = providers.gradleProperty("nativeDir").orNull?.let { file(it) }
 val engine = root.resolve("dist/bin/" + if (System.getProperty("os.name").startsWith("Windows")) "gitective.exe" else "gitective")
-version = (JsonSlurper().parse(root.resolve("package.json")) as Map<*, *>)["version"].toString()
+val manifest = JsonSlurper().parse(root.resolve("package.json")) as Map<*, *>
+version = manifest["version"].toString()
+val publisher = manifest["publisher"].toString()
+val vendorName = providers.environmentVariable("GITECTIVE_VENDOR_NAME").orNull
+    ?.trim()?.takeIf { it.isNotEmpty() } ?: publisher
 
 repositories {
     mavenCentral()
@@ -49,6 +53,11 @@ intellijPlatform {
     }
     pluginConfiguration {
         version = project.version.toString()
+        id = "com.$publisher.gitective"
+        vendor {
+            name = vendorName
+            url = "https://$publisher.com"
+        }
         ideaVersion { sinceBuild = "261" }
     }
     signing {

@@ -1,8 +1,8 @@
 <idea-plugin>
-  <id>dev.gitective.history</id>
+  <id>com.@PUBLISHER@.gitective</id>
   <name>Gitective</name>
   <version>@VERSION@</version>
-  <vendor>Gitective</vendor>
+  <vendor url="https://@PUBLISHER@.com">@VENDOR@</vendor>
   <description><![CDATA[
     <p>Trace a line back to the Git commit that changed it. Right-click in the editor
     and choose <b>Gitective</b> to inspect the author, message and history.</p>
@@ -20,7 +20,7 @@
     <plugin id="com.intellij.modules.platform"/>
   </dependencies>
   <extensions defaultExtensionNs="com.intellij">
-    <applicationConfigurable id="dev.gitective.settings" parentId="tools" displayName="Gitective" instance="dev.gitective.Preferences"/>
+    <applicationConfigurable id="Gitective.Settings" parentId="tools" displayName="Gitective" instance="dev.gitective.Preferences"/>
   </extensions>
   <actions>
     <group id="Gitective.Menu" text="Gitective" popup="true">
