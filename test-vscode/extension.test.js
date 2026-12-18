@@ -16,7 +16,8 @@ function makeRepo() {
     cp
       .execFileSync("git", args, {
         cwd: dir,
-        env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_SYSTEM: os.devNull },
+        // Git for Windows recognizes /dev/null but rejects Node's device path.
+        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
       })
       .toString()
       .trim();
@@ -340,7 +341,7 @@ suite("gitective", () => {
     await vscode.window.showTextDocument(doc);
     await vscode.commands.executeCommand("gitective.compareWithWorking");
     const { input } = vscode.window.tabGroups.activeTabGroup.activeTab;
-    assert.strictEqual(input.modified.fsPath, file);
+    assert.strictEqual(input.modified.fsPath, vscode.Uri.file(file).fsPath);
     assert.strictEqual(JSON.parse(input.original.query).relPath, "old.txt");
   });
 
