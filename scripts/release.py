@@ -76,20 +76,22 @@ def stage(incoming, native):
                     bundle.getinfo("gitective/install.py")
 
 
-def check_plugin(path, target, engine):
+def check_plugin(path, target, engine=None):
     os_name, arch = target.replace("darwin", "mac").replace("x64", "x86_64").split("-")
     with ZipFile(path) as bundle:
-        if hashlib.sha256(check_engine(bundle, "gitective", target)).hexdigest() != digest(engine):
+        binary = check_engine(bundle, "gitective", target)
+        if engine is not None and hashlib.sha256(binary).hexdigest() != digest(engine):
             raise ValueError(f"CLI mismatch in {path.name}")
         jar = bundle.read(f"gitective/lib/gitective-{VERSION}.jar")
     with ZipFile(io.BytesIO(jar)) as plugin:
         xml = ET.fromstring(plugin.read("META-INF/plugin.xml"))
         plugin.getinfo("META-INF/pluginIcon.svg")
-    deps = {node.text for node in xml.findall("depends")}
-    deps.update(node.get("id") for node in xml.findall("dependencies/plugin"))
+    deps = [(node.text or "").strip() for node in xml.findall("depends")]
+    deps.extend(node.get("id", "") for node in xml.findall("dependencies/plugin"))
+    constraints = [d for d in deps if d.startswith(("com.intellij.modules.os.", "com.intellij.modules.arch."))]
+    expected = [f"com.intellij.modules.os.{os_name}", f"com.intellij.modules.arch.{arch}"]
     if (xml.findtext("id") != "dev.gitective.history" or xml.findtext("version") != VERSION
-            or f"com.intellij.modules.os.{os_name}" not in deps
-            or f"com.intellij.modules.arch.{arch}" not in deps):
+            or "com.intellij.modules.platform" not in deps or sorted(constraints) != sorted(expected)):
         raise ValueError(f"Wrong JetBrains descriptor in {path.name}")
 
 
@@ -125,11 +127,19 @@ def bundle_release(incoming, native, out):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["stage", "bundle"])
+    parser.add_argument("command", choices=["stage", "bundle", "verify-plugin"])
+    parser.add_argument("plugin", type=Path, nargs="?")
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
     inputs, native = args.dist / "incoming", args.dist / "native"
-    if args.command == "stage":
+    if args.command == "verify-plugin":
+        targets = {archive("jetbrains", target): target for target in TARGETS}
+        if not args.plugin or args.plugin.name not in targets:
+            parser.error("Expected a versioned Gitective JetBrains distribution ZIP")
+        check_plugin(args.plugin, targets[args.plugin.name])
+    elif args.plugin:
+        parser.error("Only verify-plugin accepts an archive path")
+    elif args.command == "stage":
         stage(inputs, native)
     else:
         bundle_release(inputs, native, args.dist / "release")

@@ -71,7 +71,17 @@ intellijPlatform {
 
 // An upload must verify the exact ZIP selected for that Marketplace update.
 providers.gradleProperty("verifyArchive").orNull?.let { path ->
-    tasks.verifyPlugin { archiveFile.set(file(path)) }
+    val archive = file(path)
+    val validateTarget by tasks.registering(Exec::class) {
+        val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+        commandLine(python, "-B", root.resolve("scripts/release.py"), "verify-plugin", archive)
+    }
+    tasks.verifyPlugin {
+        dependsOn(validateTarget)
+        archiveFile.set(archive)
+        // The verifier IDE can be on another platform. Check these constraints against the binary instead.
+        freeArgs.add("-ignore-os-arch")
+    }
 }
 
 tasks.verifyPluginSignature {

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile, ZipInfo
 
-from release import ROOT, TARGETS, archive, check_arch, check_engine
+from release import ROOT, TARGETS, VERSION, archive, check_arch, check_engine, check_plugin
 from neovim import generate
 
 
@@ -36,6 +36,35 @@ class ReleaseTests(unittest.TestCase):
             bundle.writestr("gitective/bin/gitective.exe", b"")
             with self.assertRaises(ValueError):
                 check_engine(bundle, "gitective", "darwin-arm64")
+
+    def test_plugin_constraints_must_match_the_actual_binary(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / archive("jetbrains", "linux-arm64")
+
+            def package(*constraints):
+                jar = io.BytesIO()
+                with ZipFile(jar, "w") as plugin:
+                    deps = "".join(f'<plugin id="com.intellij.modules.{c}"/>' for c in ("platform", *constraints))
+                    plugin.writestr("META-INF/pluginIcon.svg", "<svg/>")
+                    plugin.writestr("META-INF/plugin.xml", (
+                        f"<idea-plugin><id>dev.gitective.history</id><version>{VERSION}</version>"
+                        f"<dependencies>{deps}</dependencies></idea-plugin>"
+                    ))
+                with ZipFile(path, "w") as bundle:
+                    binary = ZipInfo("gitective/bin/gitective")
+                    binary.external_attr = 0o100755 << 16
+                    bundle.writestr(binary, b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\0")
+                    bundle.writestr(f"gitective/lib/gitective-{VERSION}.jar", jar.getvalue())
+
+            package("os.linux", "arch.arm64")
+            check_plugin(path, "linux-arm64")
+            with self.assertRaisesRegex(ValueError, "Unexpected executable"):
+                check_plugin(path, "linux-x64")
+            for constraints in [("os.linux",), ("os.mac", "arch.arm64"), ("os.linux", "arch.x86_64"),
+                                ("os.linux", "arch.arm64", "os.mac")]:
+                package(*constraints)
+                with self.assertRaisesRegex(ValueError, "Wrong JetBrains descriptor"):
+                    check_plugin(path, "linux-arm64")
 
     def test_mirror_rejects_missing_or_duplicate_hashes(self):
         with TemporaryDirectory() as tmp:

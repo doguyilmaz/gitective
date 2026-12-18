@@ -47,13 +47,12 @@ jobs:
         run: |
           bun run build:standalone
           bun test test/cli.test.ts
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
           for editor in cli neovim zed sublime; do
-            if [[ "$RUNNER_OS" == Windows ]]; then
-              python scripts/package-editor.py "$editor"
-            else
-              python3 scripts/package-editor.py "$editor"
-            fi
+            "$python_cmd" scripts/package-editor.py "$editor"
           done
+          "$python_cmd" -B scripts/test-zed.py dist/gitective-zed-*.zip
           cd dist
           if [[ "$RUNNER_OS" == macOS ]]; then
             shasum -a 256 -c *.zip.sha256

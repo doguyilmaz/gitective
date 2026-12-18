@@ -67,7 +67,7 @@ jobs:
       - name: Check package identity and engine hashes
         run: python3 -B scripts/release.py bundle
       - name: Verify every selected JetBrains archive before public distribution
-        if: inputs.include_jetbrains
+        if: inputs.include_jetbrains || !inputs.publish
         run: |
           for zip in "$PWD"/dist/release/gitective-jetbrains-*.zip; do
             gradle -p editors/jetbrains -PverifyArchive="$zip" verifyPlugin
