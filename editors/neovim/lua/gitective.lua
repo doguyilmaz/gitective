@@ -2,6 +2,30 @@ local api = vim.api
 local M = {}
 local ns = api.nvim_create_namespace("gitective")
 local pending, popup, marked_buf
+local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
+local bundled = root .. "/bin/gitective" .. (vim.fn.has("win32") == 1 and ".exe" or "")
+local options = {}
+local actions = { Inline = true, Blame = true, Inspect = true, History = true, FileHistory = true }
+
+function M.setup(opts)
+  opts = opts or {}
+  assert(type(opts) == "table", "Expected a table of Gitective options")
+  for key, value in pairs(opts) do
+    if key == "command" then
+      local args = type(value) == "string" and { value } or value
+      assert(vim.islist(args) and #args > 0, "Expected a command or argument list")
+      for _, arg in ipairs(args) do assert(type(arg) == "string" and arg ~= "", "Invalid command argument") end
+    elseif key == "inline_format" or key == "highlight" or key == "border" then
+      assert(type(value) == "string", "Expected a string for " .. key)
+      if key == "border" then
+        assert(vim.tbl_contains({ "none", "single", "double", "rounded", "solid", "shadow" }, value), "Invalid border")
+      end
+    else
+      error("Unknown Gitective option: " .. key)
+    end
+  end
+  options = vim.deepcopy(opts)
+end
 
 local function clear()
   if pending then
@@ -32,10 +56,10 @@ local function display(text)
   vim.bo[buf].modifiable = false
   vim.bo[buf].bufhidden = "wipe"
   popup = api.nvim_open_win(buf, true, {
-    relative = "cursor", row = 1, col = 0, style = "minimal", border = "rounded",
+    relative = "cursor", row = 1, col = 0, style = "minimal", border = options.border or "rounded",
     width = math.max(1, math.min(width, vim.o.columns - 4, 100)),
     height = math.max(1, math.min(#lines, math.floor(vim.o.lines / 2))),
-    title = " Gitective ",
+    title = options.border ~= "none" and " Gitective " or nil,
   })
   vim.wo[popup].wrap = true
   for _, key in ipairs({ "q", "<Esc>" }) do
@@ -53,6 +77,7 @@ local function display(text)
 end
 
 function M.run(name)
+  assert(actions[name], "Unknown Gitective action")
   clear()
   local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
   local file = api.nvim_buf_get_name(buf)
@@ -61,14 +86,15 @@ function M.run(name)
   end
   local row = api.nvim_win_get_cursor(win)[1]
   local tick = api.nvim_buf_get_changedtick(buf)
-  local cmd = vim.g.gitective_command or "gitective"
+  local cmd = options.command or vim.g.gitective_command
+    or (vim.fn.executable(bundled) == 1 and bundled or "gitective")
   local args = type(cmd) == "table" and vim.deepcopy(cmd) or { cmd }
   local inline = name == "Inline"
   local file_history = name == "FileHistory"
   table.insert(args, inline and "blame" or file_history and "history" or name:lower())
   if inline then
     table.insert(args, "--format")
-    table.insert(args, vim.g.gitective_inline_format or "${author} · ${ago} · ${message}")
+    table.insert(args, options.inline_format or vim.g.gitective_inline_format or "${author} · ${ago} · ${message}")
   end
   local input
   if vim.bo[buf].modified and not file_history then
@@ -98,7 +124,7 @@ function M.run(name)
       if inline then
         marked_buf = buf
         api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
-          virt_text = { { "  " .. text:gsub("\n", " "), "Comment" } }, virt_text_pos = "eol",
+          virt_text = { { "  " .. text:gsub("\n", " "), options.highlight or "Comment" } }, virt_text_pos = "eol",
         })
       else
         display(text)

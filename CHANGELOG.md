@@ -2,7 +2,9 @@
 
 ## 1.1.0 (Unreleased)
 
-- Add an experimental local CLI with Zed tasks, a Neovim plugin and JetBrains actions. These are separate from the VS Code extension.
+- Refresh the extension icon. The existing VS Code settings and shortcuts keep their defaults.
+- Add standalone platform packages for Neovim, JetBrains, Sublime Text and Zed tasks. These experimental integrations are separate from the VS Code extension.
+- Show changes in the JetBrains diff viewer and inspect commits from the Zed Git Graph menu.
 - Preserve first-line blame for UTF-8 files with a byte order mark.
 - Resolve historical paths in line history and avoid skipping revisions when HEAD changed another file.
 - Reuse HEAD blame and pause retries for 30 seconds after a timeout.

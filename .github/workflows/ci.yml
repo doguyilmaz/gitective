@@ -33,6 +33,15 @@ jobs:
         if: runner.os == 'Linux'
       - run: bun run build:cli
         if: runner.os == 'Linux'
+      - name: Check standalone editor packages
+        if: runner.os == 'Linux'
+        run: |
+          bun run build:standalone
+          GITECTIVE_TEST_CLI="$PWD/dist/bin/gitective" bun test test/cli.test.ts
+          for editor in cli neovim zed sublime; do
+            python3 scripts/package-editor.py "$editor"
+          done
+          (cd dist && sha256sum -c *.zip.sha256)
       - name: Test Neovim integration
         if: runner.os == 'Linux'
         run: |
@@ -40,7 +49,10 @@ jobs:
           curl -fsSL --retry 3 https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-x86_64.tar.gz -o "$archive"
           echo "c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --headless -u NONE -l editors/neovim/test.lua
+          nvim="$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim"
+          "$nvim" --headless -u NONE -l editors/neovim/test.lua
+          unzip -q dist/gitective-neovim-*.zip -d "$RUNNER_TEMP"
+          GITECTIVE_NVIM_DIR="$RUNNER_TEMP/gitective.nvim" "$nvim" --headless -u NONE -l editors/neovim/test.lua
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run test:vsc
         env:
           VSCODE_VERSION: 1.85.0

@@ -5,3 +5,8 @@ out-test/
 *.vsix
 .DS_Store
 temp/
+
+editors/jetbrains/.gradle/
+editors/jetbrains/.kotlin/
+editors/jetbrains/.intellijPlatform/
+editors/jetbrains/build/

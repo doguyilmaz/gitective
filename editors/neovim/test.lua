@@ -10,9 +10,14 @@ local function git(...)
 end
 
 local function check()
-  vim.opt.runtimepath:prepend(vim.fn.getcwd() .. "/editors/neovim")
+  vim.opt.runtimepath:prepend(vim.env.GITECTIVE_NVIM_DIR or vim.fn.getcwd() .. "/editors/neovim")
   vim.cmd("runtime plugin/gitective.lua")
-  vim.g.gitective_command = { "node", vim.fn.getcwd() .. "/dist/gitective" }
+  if not vim.env.GITECTIVE_NVIM_DIR then
+    vim.g.gitective_command = { "node", vim.fn.getcwd() .. "/dist/gitective" }
+  end
+  local plugin = require("gitective")
+  assert(not pcall(plugin.setup, { command = {} }))
+  assert(not pcall(plugin.setup, { border = "wrong" }))
   vim.g.gitective_inline_format = "owner ${author} ${message}"
   git("init", "-q", "-b", "main")
   git("config", "user.name", "Test Author")
@@ -33,6 +38,11 @@ local function check()
   api.nvim_win_set_cursor(0, { 2, 0 })
   vim.cmd("doautocmd CursorMoved")
   assert(#marks() == 0)
+  plugin.setup({ inline_format = "by ${author}", highlight = "Identifier", border = "single" })
+  vim.cmd.GitectiveInline()
+  assert(vim.wait(5000, function() return #marks() == 1 end))
+  local part = marks()[1][4].virt_text[1]
+  assert(part[1] == "  by You" and part[2] == "Identifier")
   local function popup(name, expected)
     vim.cmd("Gitective" .. name)
     assert(vim.wait(5000, function() return api.nvim_get_current_win() ~= original end), name)

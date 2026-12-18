@@ -1,14 +1,19 @@
 <idea-plugin>
-  <id>dev.gitective.intellij</id>
+  <id>dev.gitective.history</id>
   <name>Gitective</name>
   <version>@VERSION@</version>
   <vendor>Gitective</vendor>
-  <description>Show Git blame, commit details and history at the caret using the local Gitective CLI.</description>
+  <description>Trace the current line to its Git commit. Show an inline annotation, inspect the message, browse line and file history, or compare revisions in the IDE diff viewer. Works locally in trusted projects with Git.</description>
   <idea-version since-build="261"/>
   <depends>com.intellij.modules.platform</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <applicationConfigurable id="dev.gitective.settings" parentId="tools" displayName="Gitective" instance="dev.gitective.Preferences"/>
+  </extensions>
   <actions>
     <group id="Gitective.Menu" text="Gitective" popup="true">
       <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+      <action id="Gitective.Inline" class="dev.gitective.Inline" text="Show Inline Blame"/>
+      <action id="Gitective.Changes" class="dev.gitective.Changes" text="Show Changes"/>
       <action id="Gitective.Blame" class="dev.gitective.Blame" text="Blame Line"/>
       <action id="Gitective.Inspect" class="dev.gitective.Inspect" text="Inspect Commit"/>
       <action id="Gitective.History" class="dev.gitective.History" text="Line History"/>

@@ -1,10 +1,25 @@
 # Local editor integrations
 
-These optional integrations run the Gitective CLI on demand. VS Code uses its own extension and needs no additional setup. The examples below use a Unix shell.
+VS Code uses its own extension. The optional integrations below run the Gitective CLI on demand in local Git repositories. Only use them with projects you trust. The examples use a Unix shell.
+
+## Platform packages
+
+Choose an archive built for your operating system and processor. The standalone packages include the runtime and require only Git on the editor’s PATH. Run these commands from the repository root to build for the current machine with Bun and Python 3.
+
+```sh
+bun install --frozen-lockfile
+bun run build:standalone
+python3 scripts/package-editor.py cli
+python3 scripts/package-editor.py neovim
+python3 scripts/package-editor.py sublime
+python3 scripts/package-editor.py zed
+```
+
+Each packaging command creates a ZIP and a SHA-256 checksum in `dist/`. The executable is in `bin/` inside the archive. JetBrains uses a separate Gradle build described below. These packages are for local installation.
 
 ## CLI
 
-Install Git and a supported Node.js release. To build from source, run these commands at the repository root with Bun.
+For the standalone CLI, extract the archive and add its `bin` directory to your PATH. For a smaller script that uses an existing Node.js installation, run the following instead.
 
 ```sh
 bun install --frozen-lockfile
@@ -12,11 +27,12 @@ bun run build:cli
 node dist/gitective --help
 ```
 
-If you already have the built files, skip the build. Copy `dist/gitective` to a trusted directory on your editor's `PATH` with executable permissions. Check that `gitective --version`, `node --version` and `git --version` work in the editor's environment.
+For the Node.js build, copy `dist/gitective` to a trusted directory on your PATH. Check `gitective --version` and `git --version` from your editor.
 
 ```sh
 gitective blame src/extension.ts 1 --format '${author} · ${ago} · ${message}'
 gitective inspect src/extension.ts 1
+gitective changes src/extension.ts 1 --json
 gitective history src/extension.ts 1 --json
 gitective history src/extension.ts
 ```
@@ -25,11 +41,21 @@ Lines start at 1. For a line query, `--stdin` reads the complete UTF-8 buffer, u
 
 ## Zed
 
-Merge the entries in [tasks.json](zed/tasks.json) into your project's `.zed/tasks.json` or open your global tasks with `zed: open tasks`. Select a saved file, run `task: spawn` and search for Gitective. Blame, commit details, line history and file history appear in the task terminal. Tasks leave buffers unsaved, so save edits that move lines before querying them.
+Extract the archive and put its `bin` directory on your login shell’s PATH. Open `zed: open tasks` and merge the entries from [tasks.json](zed/tasks.json) into your global tasks. The task tagged `git-command` adds **Inspect commit** to the Git Graph context menu and requires global installation. The four file tasks can also live in `.zed/tasks.json`. Select a saved file, run `task: spawn` and search for Gitective. Blame, commit details, line history and file history appear in the task terminal. Tasks leave buffers unsaved, so save edits that move lines before querying them.
 
 ## Neovim
 
-Add the plugin directory to `init.lua` before plugins load. Neovim 0.10.0 or later is required.
+Use Neovim 0.10.0 or later. Extract the archive under `<stdpath("data")>/site/pack/plugins/start/` so that the plugin is in `gitective.nvim/`. Restart Neovim. For lazy.nvim, point `dir` to the extracted folder instead.
+
+```lua
+{
+  dir = vim.fn.stdpath("data") .. "/local/gitective.nvim",
+  opts = { inline_format = "${author} · ${message}", highlight = "Comment", border = "rounded" },
+  keys = { { "<leader>gh", "<cmd>GitectiveHistory<cr>", desc = "Line history" } },
+}
+```
+
+For a source checkout, add the plugin directory to `init.lua` before plugins load.
 
 ```lua
 vim.opt.runtimepath:append("/path/to/gitective/editors/neovim")
@@ -40,24 +66,39 @@ vim.g.gitective_inline_format = "${author} · ${ago} · ${message}"
 
 Run `:GitectiveInline` to annotate the current line until you move or edit. Use `:GitectiveBlame`, `:GitectiveInspect`, `:GitectiveHistory` or `:GitectiveFileHistory` for a scrollable popup. Close it with `q` or Escape. Line queries include unsaved text.
 
+## Sublime Text
+
+In Sublime Text 4, choose **Preferences → Browse Packages** and extract the archive there. Keep the `Gitective` folder intact so the executable stays alongside the plugin. Run a Gitective command from the command palette or context menu. Blame and commit details use popups, history opens a read-only output panel, and the inline annotation clears on movement or edit.
+
+In `Packages/User/Gitective.sublime-settings` set `inline_format` to a template or `command` to an explicit executable path. The plugin has no default key bindings.
+
 ## JetBrains
 
-For a source build, set `IDEA_HOME` to the IntelliJ Platform installation directory containing `lib` and `plugins` (the app's `Contents` directory on macOS). Use platform build 261 or later and set `JAVA_HOME` to a JDK 21 installation. The build uses the IDE's Kotlin compiler unless `KOTLINC` points to another compiler.
+Build the standalone executable first. Set `IDEA_HOME` to the IntelliJ Platform installation directory containing `lib` and `plugins` (the app's `Contents` directory on macOS). Use platform build 261 or later and set `JAVA_HOME` to a JDK 21 installation. Use Gradle 9.0.0 or later.
+
+```sh
+gradle -p editors/jetbrains buildPlugin verifyPlugin
+```
+
+Choose **Settings → Plugins → Install Plugin from Disk** and select the ZIP in `editors/jetbrains/build/distributions/`. This ZIP contains the executable for the build machine. In a trusted local project, right-click in the editor and choose **Gitective**. Hover over an inline annotation for details. Move to another line to dismiss it. **Show Changes** opens the IDE diff viewer. Customize the annotation under **Settings → Tools → Gitective**.
+
+For a development JAR using an external CLI, the build below uses the IDE’s Kotlin compiler unless `KOTLINC` points to another compiler.
 
 ```sh
 bun editors/jetbrains/build.mjs
 ```
 
-Choose **Settings → Plugins → Install Plugin from Disk** and select `dist/gitective-jetbrains.jar`. The IDE process needs the CLI on its `PATH`. In a trusted project, right-click a local file in the editor and select **Gitective**. Line queries include unsaved text and display the result in a popup.
+Choose **Settings → Plugins → Install Plugin from Disk** and select `dist/gitective-jetbrains.jar`. The IDE process needs the CLI on its `PATH`. In a trusted project, right-click a local file in the editor and select **Gitective**. Line queries include unsaved text.
 
 ## Tests
 
-From the source root, build the CLI before running editor tests. The JetBrains test also needs the built JAR and SDK variables above.
+From the source root, build both CLI variants before running these tests. The JetBrains test also needs the built JAR or ZIP and SDK variables above.
 
 ```sh
 bun test test/cli.test.ts
+GITECTIVE_TEST_CLI="$PWD/dist/bin/gitective" bun test test/cli.test.ts
 nvim --headless -u NONE -l editors/neovim/test.lua
 bun editors/jetbrains/test.mjs
 ```
 
-On macOS with the Android Studio SDK and its bundled JDK, add `--ui` to the last command to test visible popups in an isolated IntelliJ test window. The test opens a temporary repository and discards the test profile when it finishes.
+To test a Gradle ZIP, add `--distribution` to the JetBrains test command. On macOS with the Android Studio SDK and its bundled JDK, add `--ui` to the last command to test visible popups in an isolated IntelliJ test window. The test opens a temporary repository and discards the test profile when it finishes.

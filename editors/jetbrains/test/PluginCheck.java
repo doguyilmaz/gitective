@@ -24,7 +24,7 @@ class PluginCheck {
             var xml = jar.getInputStream(jar.getJarEntry("META-INF/plugin.xml"));
             var descriptor = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml);
             var actions = descriptor.getElementsByTagName("action");
-            if (actions.getLength() != 4) throw new AssertionError("Missing plugin actions");
+            if (actions.getLength() != 6) throw new AssertionError("Missing plugin actions");
             for (int i = 0; i < actions.getLength(); i++) {
                 var action = (Element) actions.item(i);
                 var type = Class.forName(action.getAttribute("class")).asSubclass(Query.class);
@@ -51,6 +51,11 @@ class PluginCheck {
             }
         }
         var result = handler.runProcess(35000);
+        if (query.command().equals("changes")) {
+            if (result.getExitCode() != 0 || !result.getStdout().contains("\"before\"")
+                || !result.getStdout().contains("old\\nsecond")) throw new AssertionError(result.getStdout());
+            return;
+        }
         if (result.getExitCode() != 0 || !result.getStdout().contains("initial") ||
             result.getStdout().contains("latest") == query.usesLine()) {
             throw new AssertionError(result.getStderr() + result.getStdout());

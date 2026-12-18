@@ -12,11 +12,25 @@ try {
   const saved = "first\nsecond\nthird\n";
   await commitFile(repo, name, "old\nsecond\nthird\n", "initial");
   await commitFile(repo, name, saved, "latest");
-  const jar = resolve("dist/gitective-jetbrains.jar");
+  const packaged = process.argv.includes("--distribution");
+  const version = JSON.parse(await readFile("package.json", "utf8")).version;
+  const plugin = join(repo, "gitective");
+  if (packaged) {
+    execFileSync("unzip", [
+      "-q",
+      resolve(`editors/jetbrains/build/distributions/gitective-${version}.zip`),
+      "-d",
+      repo,
+    ]);
+    execFileSync(join(plugin, "bin/gitective"), ["--version"]);
+  }
+  const jar = packaged
+    ? join(plugin, `lib/gitective-${version}.jar`)
+    : resolve("dist/gitective-jetbrains.jar");
   const options = {
     env: {
       ...process.env,
-      PATH: resolve("dist") + delimiter + process.env.PATH,
+      PATH: (packaged ? join(plugin, "bin") : resolve("dist")) + delimiter + process.env.PATH,
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_CONFIG_SYSTEM: "/dev/null",
     },
@@ -70,8 +84,8 @@ try {
         ...["config", "system", "plugins", "log"].map(
           (dir) => `-Didea.${dir}.path=${join(repo, dir)}`,
         ),
-        `-Dplugin.path=${jar}`,
-        "-Didea.required.plugins.id=dev.gitective.intellij",
+        `-Dplugin.path=${packaged ? plugin : jar}`,
+        "-Didea.required.plugins.id=dev.gitective.history",
         `-Dtest.fixture=${join(repo, name)}`,
         "-cp",
         [classes, libs].join(delimiter),

@@ -13,7 +13,7 @@ Git blame and line history in your editor.</p>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-ff9a27"></a>
 </p>
 
-<p align="center"><a href="#start-in-vs-code">VS Code</a> · <a href="#other-editors">JetBrains, Neovim and Zed</a></p>
+<p align="center"><a href="#start-in-vs-code">VS Code</a> · <a href="#other-editors">JetBrains, Neovim, Sublime Text and Zed</a></p>
 
 ## Start in VS Code
 
@@ -94,13 +94,14 @@ Inline Blame.
 
 ## Other editors
 
-The local integrations below are experimental and use the Gitective CLI. See the [setup guide](editors/SETUP.md) for build and installation instructions.
+These experimental integrations run locally on demand. The platform packages include the Git helper and require Git on your PATH. See the [setup guide](editors/SETUP.md) to build and install them.
 
-| Editor    | How to use it                                 | Unsaved text             |
-| --------- | --------------------------------------------- | ------------------------ |
-| Neovim    | `:GitectiveInline` or a scrollable popup      | Included in line queries |
-| JetBrains | **Gitective** in the editor context menu      | Included in line queries |
-| Zed       | Run `task: spawn` and select a Gitective task | Uses the saved file      |
+| Editor       | How to use it                                                           | Unsaved text             |
+| ------------ | ----------------------------------------------------------------------- | ------------------------ |
+| Neovim       | `:GitectiveInline` or a scrollable popup                                | Included in line queries |
+| JetBrains    | **Gitective** in the editor context menu, inline blame and native diffs | Included in line queries |
+| Sublime Text | **Gitective** in the command palette or context menu                    | Included in line queries |
+| Zed          | Run `task: spawn` or inspect a Git Graph commit                         | Uses the saved file      |
 
 ## Privacy
 
@@ -111,7 +112,7 @@ use the account ID or login. Gravatar receives a SHA-256 hash of the normalized 
 Images are cached locally for a week. Set `gitective.hover.avatars` to `false` to disable avatar
 requests in both cards. A user-level opt-out also applies when a workspace enables avatars.
 
-## Requirements
+## VS Code requirements
 
 - VS Code 1.85.0 or later and `git` on your PATH. Saved files over 5 MiB and unsaved buffers over 5 MiB in UTF-8 are skipped.
 - Untrusted and virtual workspaces are not supported (Gitective runs git in your workspace).

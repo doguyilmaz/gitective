@@ -34,5 +34,15 @@
     "reveal": "no_focus",
     "show_command": false,
     "show_summary": false
+  },
+  {
+    "label": "Gitective: Inspect commit $ZED_GIT_SHA_SHORT",
+    "command": "gitective",
+    "args": ["inspect", "$ZED_GIT_SHA"],
+    "tags": ["git-command"],
+    "save": "none",
+    "reveal": "no_focus",
+    "show_command": false,
+    "show_summary": false
   }
 ]

@@ -1,0 +1,37 @@
+[
+  {
+    "caption": "Gitective: Show Inline Blame",
+    "command": "gitective",
+    "args": {
+      "action": "Inline"
+    }
+  },
+  {
+    "caption": "Gitective: Blame Line",
+    "command": "gitective",
+    "args": {
+      "action": "Blame"
+    }
+  },
+  {
+    "caption": "Gitective: Inspect Commit",
+    "command": "gitective",
+    "args": {
+      "action": "Inspect"
+    }
+  },
+  {
+    "caption": "Gitective: Line History",
+    "command": "gitective",
+    "args": {
+      "action": "History"
+    }
+  },
+  {
+    "caption": "Gitective: File History",
+    "command": "gitective",
+    "args": {
+      "action": "FileHistory"
+    }
+  }
+]

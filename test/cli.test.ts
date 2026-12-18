@@ -8,6 +8,7 @@ import { version } from "../package.json";
 import { commitFile, git, makeRepo, tempDir } from "./helpers";
 
 const output = await tempDir();
+const executable = process.env.GITECTIVE_TEST_CLI;
 const cli = join(output, "cli.cjs");
 const file = "-new [ç] file.txt";
 const repo = await makeRepo();
@@ -17,13 +18,14 @@ let original: string;
 let latest: string;
 
 beforeAll(async () => {
-  await build({
-    entryPoints: ["src/cli/main.ts"],
-    bundle: true,
-    platform: "node",
-    format: "cjs",
-    outfile: cli,
-  });
+  if (!executable)
+    await build({
+      entryPoints: ["src/cli/main.ts"],
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      outfile: cli,
+    });
   original = await commitFile(repo, old, contents, "original");
   await git(repo, "mv", "--", old, file);
   await git(repo, "commit", "-qm", "renamed");
@@ -31,7 +33,7 @@ beforeAll(async () => {
 });
 
 function run(args: string[], input?: string, env: Record<string, string> = {}) {
-  const result = spawnSync("node", [cli, ...args], {
+  const result = spawnSync(executable ?? "node", executable ? args : [cli, ...args], {
     cwd: repo,
     encoding: "utf8",
     input,
@@ -53,6 +55,12 @@ describe("standalone CLI", () => {
     expect(run(["--version"]).stdout.trim()).toBe(version);
     expect(run(["--help"]).stdout).toContain("history FILE");
   });
+  test("ignores workspace runtime configuration", async () => {
+    await writeFile(join(repo, ".env"), "ZED_FILE=missing.txt\nZED_ROW=1\n");
+    await writeFile(join(repo, "bunfig.toml"), 'preload = ["./missing.ts"]\n');
+    expect(run(["--version"]).stdout.trim()).toBe(version);
+    expect(run(["blame", "--zed=line"]).stderr).toContain("Select a saved file");
+  });
   test("returns historical paths and honors the editor template", () => {
     const { commit, line } = json("blame", "--", file, "2");
     expect(commit.filename).toBe(old);
@@ -69,6 +77,19 @@ describe("standalone CLI", () => {
       "renamed",
       "original",
     ]);
+  });
+  test("diff snapshots follow renames, initial revisions and dirty lines", () => {
+    const first = json("changes", "--", file, "2");
+    expect(first.before.text).toBe("");
+    expect(first.after.text).toBe(contents);
+    const edit = json("changes", "--", file, "1");
+    expect(edit.before.text).toBe(contents);
+    expect(edit.after.text).toBe(contents.replace("first", "changed"));
+    const dirty = run(
+      ["changes", "--json", "--stdin", "--", file, "1"],
+      "local\n" + edit.after.text,
+    );
+    expect(JSON.parse(dirty.stdout)).toEqual({ before: edit.after, after: null });
   });
   test("inspects by line or by SHA and exposes short stats", () => {
     const byLine = json("inspect", "--", file, "1");
@@ -100,8 +121,9 @@ describe("standalone CLI", () => {
     }
   });
   test("Zed tasks keep paths out of the shell and use the saved cursor line", () => {
-    expect(tasks).toHaveLength(4);
-    for (const task of tasks) {
+    const fileTasks = tasks.filter((task) => !task.tags);
+    expect(fileTasks).toHaveLength(4);
+    for (const task of fileTasks) {
       expect(task.command).toBe("gitective");
       expect(task.save).toBe("none");
       expect(task.args.join(" ")).not.toContain("$");
@@ -113,6 +135,15 @@ describe("standalone CLI", () => {
     expect(run(["history", "--zed=line"], undefined, { ZED_FILE: file, ZED_ROW: "" }).status).toBe(
       1,
     );
+  });
+  test("Zed Git Graph inspects the chosen revision without an active file", () => {
+    const graph = tasks.find((task) => task.tags?.includes("git-command"));
+    expect(graph?.command).toBe("gitective");
+    expect(graph?.args).toEqual(["inspect", "$ZED_GIT_SHA"]);
+    const result = run(graph!.args.map((arg) => arg.replace("$ZED_GIT_SHA", original)));
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(original);
+    expect(result.stdout).toContain("original");
   });
   test("distinguishes missing files and directories from untracked files", async () => {
     expect(run(["blame", "missing.txt", "1"]).stderr).toContain("File not found");

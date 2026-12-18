@@ -79,6 +79,29 @@ suite("gitective", () => {
     assert.strictEqual(png.readUInt32BE(20), 256);
   });
 
+  test("keeps existing settings and templates compatible on upgrade", () => {
+    const properties =
+      vscode.extensions.getExtension(extensionId).packageJSON.contributes.configuration.properties;
+    const defaults = {
+      "inline.enabled": true,
+      "inline.format": "${author}, ${ago} • ${message}",
+      "inline.ageTint": true,
+      "hover.enabled": true,
+      "hover.trigger": "annotation",
+      "hover.avatars": true,
+      "hover.showChanges": true,
+      "statusBar.enabled": true,
+      "statusBar.format": "$(git-commit) ${author}, ${ago}",
+      dateFormat: "medium",
+      "message.maxLength": 60,
+      "blame.ignoreWhitespace": false,
+      "blame.ignoreRevsFile": true,
+    };
+    for (const [key, value] of Object.entries(defaults)) {
+      assert.strictEqual(properties["gitective." + key].default, value, key);
+    }
+  });
+
   test("contributes configuration defaults", () => {
     const config = vscode.workspace.getConfiguration("gitective");
     assert.strictEqual(config.get("inline.enabled"), true);
@@ -446,5 +469,6 @@ suite("gitective", () => {
     assert.ok(keys.includes("gitective.commitMenu=alt+shift+b"));
     assert.ok(keys.includes("gitective.lineHistory=alt+shift+h"));
     assert.ok(keys.includes("gitective.olderRevision=alt+shift+,"));
+    assert.ok(keys.includes("gitective.newerRevision=alt+shift+."));
   });
 });

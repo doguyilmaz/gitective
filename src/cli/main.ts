@@ -1,18 +1,20 @@
 import { parseArgs, stripVTControlCharacters } from "node:util";
 import { version } from "../../package.json";
 import { templateValuesFor } from "../core/render";
-import { shortSha } from "../core/sanitize";
+import { shortSha, isValidSha } from "../core/sanitize";
 import { renderTemplate } from "../core/template";
 import { formatDate } from "../core/time";
 import { lineLog } from "../git/lineLog";
 import { blameLine, fileLog, inspectCommit, locateFile } from "../git/queries";
-import { GitError } from "../git/run";
+import { isSafeRelPath } from "../core/revUri";
+import { runGit, GitError } from "../git/run";
 
 const usage = `Gitective ${version}
   gitective blame FILE LINE [--format TEMPLATE]
   gitective history FILE [LINE]
   gitective inspect FILE LINE
   gitective inspect SHA
+  gitective changes FILE LINE --json
 
 Lines start at 1. Use --stdin to read unsaved UTF-8 text for a line query.
 Use --zed=line or --zed=file to read the path and optional row from Zed.
@@ -47,6 +49,14 @@ function json(value: unknown) {
   );
 }
 
+async function snapshot(root: string, sha: string, path: string) {
+  if (!isValidSha(sha) || !isSafeRelPath(path)) throw new Error("Invalid file revision.");
+  const text = await runGit(["cat-file", "blob", `${sha}:${path}`], { cwd: root });
+  if (text.includes("\0") || Buffer.byteLength(text) > 5 * 1024 * 1024)
+    throw new Error("Changes require a text file of at most 5 MiB.");
+  return { label: shortSha(sha), text };
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -77,13 +87,15 @@ async function main() {
   const [command, path, row] = positionals;
   if (
     !command ||
-    !["blame", "history", "inspect"].includes(command) ||
+    !["blame", "history", "inspect", "changes"].includes(command) ||
     !path ||
     positionals.length > 3
   )
     throw new Error("Invalid arguments. Run gitective --help.");
   if (values.format !== undefined && (values.json || command !== "blame"))
     throw new Error("--format requires blame without --json.");
+  if (command === "changes" && !values.json)
+    throw new Error("The changes command requires --json.");
   if (values.stdin && !row) throw new Error("--stdin requires a file and line.");
 
   const showCommit = async (root: string, sha: string) => {
@@ -116,6 +128,14 @@ async function main() {
         values.format ?? "\${sha} · \${author} · \${agoOrDate}\n\${message}",
         fields,
       );
+    }
+    if (command === "changes") {
+      const prev = commit.previous;
+      const [before, after] = await Promise.all([
+        prev ? snapshot(file.root, prev.sha, prev.path) : { label: "New file", text: "" },
+        commit.isUncommitted ? null : snapshot(file.root, commit.sha, commit.filename),
+      ]);
+      return json({ before, after });
     }
     if (commit.isUncommitted) throw new Error("This line has uncommitted changes.");
     if (command === "inspect") return showCommit(file.root, commit.sha);
