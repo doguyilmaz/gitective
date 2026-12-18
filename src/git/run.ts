@@ -6,6 +6,7 @@ export class GitError extends Error {
     readonly exitCode: number,
     readonly stderr: string,
     readonly timedOut = false,
+    readonly spawnCode?: string,
   ) {
     super(message);
     this.name = "GitError";
@@ -14,7 +15,7 @@ export class GitError extends Error {
 
 export interface RunOptions {
   cwd: string;
-  stdin?: string;
+  stdin?: string | Uint8Array;
   signal?: AbortSignal;
   timeoutMs?: number;
   env?: Record<string, string>;
@@ -33,6 +34,7 @@ export function runGit(args: string[], opts: RunOptions): Promise<string> {
         timeout: opts.timeoutMs ?? 15_000,
         maxBuffer: MAX_BUFFER,
         encoding: "utf8",
+        windowsHide: true,
         env: {
           ...process.env,
           GIT_TERMINAL_PROMPT: "0",
@@ -51,6 +53,7 @@ export function runGit(args: string[], opts: RunOptions): Promise<string> {
               exitCode,
               stderr,
               error.killed === true && error.signal === "SIGTERM" && !opts.signal?.aborted,
+              typeof error.code === "string" ? error.code : undefined,
             ),
           );
           return;

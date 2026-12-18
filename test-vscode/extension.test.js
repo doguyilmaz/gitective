@@ -405,38 +405,47 @@ suite("gitective", () => {
     assert.strictEqual(JSON.parse(active().modified.query).sha, latest);
   });
 
-  test("UTF-8 BOM preserves first-line blame on disk and in a dirty editor", async function () {
-    this.timeout(20000);
-    const { dir, git } = makeRepo();
-    const file = path.join(dir, "bom.txt");
-    fs.writeFileSync(file, "\uFEFFone\ntwo\n");
-    git("add", ".");
-    git("commit", "-qm", "original");
-    const sha = git("rev-parse", "HEAD").slice(0, 7);
-    const doc = await vscode.workspace.openTextDocument(file);
-    const editor = await vscode.window.showTextDocument(doc);
-    const hover = async (line) => {
-      const results = await vscode.commands.executeCommand(
-        "vscode.executeHoverProvider",
-        doc.uri,
-        new vscode.Position(line, 1),
-      );
-      return results.flatMap((result) => result.contents.map((c) => c.value)).join("\n");
-    };
-    try {
-      await set("hover.trigger", "line");
-      await set("hover.format", "ref ${sha}");
-      assert.ok((await hover(0)).includes("ref " + sha), "saved first line");
-      await editor.edit((edit) => edit.insert(new vscode.Position(1, 0), "edit "));
-      assert.ok((await hover(0)).includes("ref " + sha), "unchanged first line during editing");
-      assert.ok((await hover(1)).includes("ref working"), "dirty second line");
-    } finally {
-      if (doc.isDirty) await vscode.commands.executeCommand("workbench.action.files.revert");
-      await set("hover.format", undefined);
-      await set("hover.trigger", undefined);
-    }
-  });
-
+  for (const [encoding, bytes] of [
+    ["utf8bom", Buffer.from("\uFEFFone\ntwo\n")],
+    ["windows1252", Buffer.from("café\ntwo\n", "latin1")],
+  ]) {
+    test(encoding + " preserves first-line blame on disk and in a dirty editor", async function () {
+      if (encoding !== "utf8bom" && !vscode.workspace.encode) return this.skip();
+      this.timeout(20000);
+      const { dir, git } = makeRepo();
+      const file = path.join(dir, "bom.txt");
+      fs.writeFileSync(file, bytes);
+      git("add", ".");
+      git("commit", "-qm", "original");
+      const sha = git("rev-parse", "HEAD").slice(0, 7);
+      const doc =
+        encoding === "utf8bom"
+          ? await vscode.workspace.openTextDocument(file)
+          : await vscode.workspace.openTextDocument(vscode.Uri.file(file), { encoding });
+      if (encoding === "windows1252") assert.strictEqual(doc.lineAt(0).text, "café");
+      const editor = await vscode.window.showTextDocument(doc);
+      const hover = async (line) => {
+        const results = await vscode.commands.executeCommand(
+          "vscode.executeHoverProvider",
+          doc.uri,
+          new vscode.Position(line, 1),
+        );
+        return results.flatMap((result) => result.contents.map((c) => c.value)).join("\n");
+      };
+      try {
+        await set("hover.trigger", "line");
+        await set("hover.format", "ref ${sha}");
+        assert.ok((await hover(0)).includes("ref " + sha), "saved first line");
+        await editor.edit((edit) => edit.insert(new vscode.Position(1, 0), "edit "));
+        assert.ok((await hover(0)).includes("ref " + sha), "unchanged first line during editing");
+        assert.ok((await hover(1)).includes("ref working"), "dirty second line");
+      } finally {
+        if (doc.isDirty) await vscode.commands.executeCommand("workbench.action.files.revert");
+        await set("hover.format", undefined);
+        await set("hover.trigger", undefined);
+      }
+    });
+  }
   test("older revision from a deletion includes the last edit", async function () {
     this.timeout(20000);
     const { dir, git } = makeRepo();

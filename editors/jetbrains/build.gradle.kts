@@ -35,9 +35,18 @@ intellijPlatform {
         version = project.version.toString()
         ideaVersion { sinceBuild = "261" }
     }
+    signing {
+        certificateChainFile.set(layout.file(providers.environmentVariable("GITECTIVE_CERTIFICATE_CHAIN").map { file(it) }))
+        privateKeyFile.set(layout.file(providers.environmentVariable("GITECTIVE_PRIVATE_KEY").map { file(it) }))
+        password.set(providers.environmentVariable("GITECTIVE_PRIVATE_KEY_PASSWORD"))
+    }
     pluginVerification {
         ides { local(sdk) }
     }
+}
+
+tasks.verifyPluginSignature {
+    mustRunAfter(tasks.signPlugin)
 }
 
 tasks.buildPlugin {

@@ -26,6 +26,14 @@ class Inspect : Query() { override fun command() = "inspect" }
 class History : Query() { override fun command() = "history" }
 class FileHistory : Query() { override fun command() = "history"; override fun usesLine() = false }
 
+internal fun sendInput(process: CapturingProcessHandler, bytes: ByteArray?): Boolean = try {
+    process.processInput.use { if (bytes != null) it.write(bytes) }
+    true
+} catch (_: IOException) {
+    // The CLI may reject the query before reading stdin. Collect its diagnostic first.
+    false
+}
+
 abstract class Query : DumbAwareAction() {
     abstract fun command(): String
     open fun usesLine() = true
@@ -52,6 +60,7 @@ abstract class Query : DumbAwareAction() {
         val line = editor.caretModel.logicalPosition.line + 1
         val dirty = usesLine() && manager.isDocumentUnsaved(doc)
         val input = if (dirty) doc.immutableCharSequence else null
+        val charset = if (dirty) file.charset else Charsets.UTF_8
         // IntelliJ normalizes document text to LF. Git compares the original bytes.
         val separator = if (dirty) file.detectedLineSeparator ?: manager.getLineSeparator(file, project) else "\n"
         val args = arguments(command(), file.path, if (usesLine()) line else null, dirty).toMutableList()
@@ -74,7 +83,7 @@ abstract class Query : DumbAwareAction() {
                     return
                 }
                 val bytes = input?.toString()?.let {
-                    (if (separator == "\n") it else it.replace("\n", separator)).toByteArray()
+                    (if (separator == "\n") it else it.replace("\n", separator)).toByteArray(charset)
                 }
                 if (bytes != null && bytes.size > 5 * 1024 * 1024) {
                     result = "Gitective skips unsaved buffers over 5 MiB."
@@ -94,12 +103,14 @@ abstract class Query : DumbAwareAction() {
                     return
                 }
                 try {
-                    process.processInput.use { if (bytes != null) it.write(bytes) }
+                    val sent = sendInput(process, bytes)
                     val output = process.runProcessWithProgressIndicator(indicator, 35000, true)
-                    success = !output.isTimeout && output.exitCode == 0
+                    success = sent && !output.isTimeout && output.exitCode == 0
                     result = when {
                         output.isTimeout -> "Gitective timed out."
-                        output.exitCode != 0 -> output.stderr.trim().ifBlank { "Gitective could not run this query." }
+                        output.exitCode != 0 && output.stderr.isNotBlank() -> output.stderr.trim()
+                        !sent -> "Could not pass the unsaved document to Gitective."
+                        output.exitCode != 0 -> "Gitective could not run this query."
                         else -> output.stdout.trimEnd()
                     }
                     if (success && this@Query is Changes && !indicator.isCanceled && !project.isDisposed) {
@@ -107,9 +118,6 @@ abstract class Query : DumbAwareAction() {
                     }
                 } catch (error: com.google.gson.JsonParseException) {
                     result = "Gitective could not read the diff. Check the CLI version."
-                } catch (error: IOException) {
-                    process.destroyProcess()
-                    result = "Could not pass the unsaved document to Gitective."
                 }
             }
 

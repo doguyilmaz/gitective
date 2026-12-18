@@ -104,6 +104,14 @@ function M.run(name)
     local eol = vim.bo[buf].fileformat == "dos" and "\r\n" or "\n"
     input = table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), eol)
     if vim.bo[buf].endofline then input = input .. eol end
+    local encoding = vim.bo[buf].fileencoding
+    if encoding ~= "" and encoding ~= "utf-8" then
+      local bytes = vim.iconv(input, "utf-8", encoding)
+      if not bytes or vim.iconv(bytes, encoding, "utf-8") ~= input then
+        return vim.notify("Gitective cannot encode this buffer as " .. encoding, vim.log.levels.WARN)
+      end
+      input = bytes
+    end
     table.insert(args, "--stdin")
   end
   vim.list_extend(args, { "--", file })

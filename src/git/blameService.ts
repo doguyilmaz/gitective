@@ -10,7 +10,7 @@ export interface BlameRequest {
   version: number;
   repoRoot: string;
   relPath: string;
-  contents?: () => string;
+  contents?: () => string | Uint8Array | PromiseLike<Uint8Array>;
   restoreBOM?: boolean;
   sha?: string;
 }
@@ -119,12 +119,15 @@ export class BlameService {
   }
 
   private async blame(req: BlameRequest, signal: AbortSignal): Promise<FileBlame | undefined> {
-    let contents = req.contents?.();
+    let contents = req.contents ? await req.contents() : undefined;
     const filePath = join(req.repoRoot, req.relPath);
     if (contents !== undefined) {
       if (Buffer.byteLength(contents) > MAX_CONTENTS_BYTES) return undefined;
       if (req.restoreBOM && (await hasUtf8BOM(filePath).catch(() => false)))
-        contents = "\uFEFF" + contents;
+        contents =
+          typeof contents === "string"
+            ? "\uFEFF" + contents
+            : Buffer.concat([Buffer.from("\uFEFF"), contents]);
     } else if (req.sha === undefined) {
       const file = await stat(filePath).catch(() => undefined);
       if (!file?.isFile() || file.size > MAX_CONTENTS_BYTES) return undefined;

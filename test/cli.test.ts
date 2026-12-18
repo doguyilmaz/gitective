@@ -9,6 +9,7 @@ import { commitFile, git, makeRepo, tempDir } from "./helpers";
 
 const output = await tempDir();
 const executable = process.env.GITECTIVE_TEST_CLI;
+const node = Bun.which("node") ?? "node";
 const cli = join(output, "cli.cjs");
 const file = "-new [ç] file.txt";
 const repo = await makeRepo();
@@ -32,8 +33,8 @@ beforeAll(async () => {
   latest = await commitFile(repo, file, "changed\nsecond\nthird\nfourth\n", "edit");
 });
 
-function run(args: string[], input?: string, env: Record<string, string> = {}) {
-  const result = spawnSync(executable ?? "node", executable ? args : [cli, ...args], {
+function run(args: string[], input?: string | Buffer, env: Record<string, string> = {}) {
+  const result = spawnSync(executable ?? node, executable ? args : [cli, ...args], {
     cwd: repo,
     encoding: "utf8",
     input,
@@ -96,6 +97,17 @@ describe("standalone CLI", () => {
     expect(byLine).toEqual(json("inspect", latest));
     expect(byLine.stat).toEqual({ files: 1, insertions: 1, deletions: 1 });
   });
+  test("keeps the original bytes for unsaved single-byte encodings", async () => {
+    const name = "latin1.txt";
+    await writeFile(join(repo, name), Buffer.from("café\nsecond\n", "latin1"));
+    await git(repo, "add", "--", name);
+    await git(repo, "commit", "-qm", "latin1");
+    const input = Buffer.from("café\nchanged\n", "latin1");
+    const args = ["blame", "--stdin", "--json", "--", name];
+    const first = run([...args, "1"], input);
+    expect(JSON.parse(first.stdout).commit.summary).toBe("latin1");
+    expect(JSON.parse(run([...args, "2"], input).stdout).commit.isUncommitted).toBe(true);
+  });
   test("reads unsaved text without modifying the file", async () => {
     const saved = await readFile(join(repo, file), "utf8");
     const result = run(["blame", "--stdin", "--json", "--", file, "1"], "local\n" + saved);
@@ -139,11 +151,24 @@ describe("standalone CLI", () => {
   test("Zed Git Graph inspects the chosen revision without an active file", () => {
     const graph = tasks.find((task) => task.tags?.includes("git-command"));
     expect(graph?.command).toBe("gitective");
+    expect(graph?.cwd).toBe("$ZED_GIT_REPOSITORY_PATH");
     expect(graph?.args).toEqual(["inspect", "$ZED_GIT_SHA"]);
     const result = run(graph!.args.map((arg) => arg.replace("$ZED_GIT_SHA", original)));
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(original);
     expect(result.stdout).toContain("original");
+  });
+  test("reports missing Git separately from a directory outside a repository", () => {
+    for (const args of [
+      ["blame", "--", file, "1"],
+      ["inspect", original],
+    ]) {
+      const result = run(args, undefined, { PATH: output });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Git was not found on PATH");
+    }
+    const outside = run(["blame", join(output, "missing.txt"), "1"]);
+    expect(outside.stderr).toContain("inside a Git repository");
   });
   test("distinguishes missing files and directories from untracked files", async () => {
     expect(run(["blame", "missing.txt", "1"]).stderr).toContain("File not found");

@@ -2,6 +2,7 @@ import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.execution.process.CapturingProcessHandler;
 import com.intellij.util.SVGLoader;
 import dev.gitective.ArgumentsKt;
+import dev.gitective.GitectiveKt;
 import dev.gitective.Query;
 import java.nio.charset.StandardCharsets;
 import java.util.jar.JarFile;
@@ -12,6 +13,12 @@ class PluginCheck {
     public static void main(String[] args) {
         // The IDE process handler keeps its executor alive after a standalone test.
         try (var jar = new JarFile(args[0])) {
+            var rejected = new CapturingProcessHandler(
+                new GeneralCommandLine("gitective", "blame", "--stdin", "--", args[1], "0"));
+            boolean sent = GitectiveKt.sendInput(rejected, new byte[3 * 1024 * 1024]);
+            var failure = rejected.runProcess(35000);
+            if (sent || failure.getExitCode() != 1 || !failure.getStderr().contains("positive line number"))
+                throw new AssertionError("Lost early CLI diagnostic: " + failure.getStderr());
             var logo = jar.getJarEntry("META-INF/pluginIcon.svg");
             if (logo == null) throw new AssertionError("Missing plugin logo");
             for (int scale : new int[]{1, 2}) {
@@ -45,11 +52,9 @@ class PluginCheck {
         var args = ArgumentsKt.arguments(query.command(), file, line, dirty);
         var command = new GeneralCommandLine(args).withCharset(StandardCharsets.UTF_8);
         var handler = new CapturingProcessHandler(command);
-        try (var stream = handler.getProcessInput()) {
-            if (dirty && query.usesLine()) {
-                stream.write("inserted\nfirst\nsecond\nthird\n".getBytes(StandardCharsets.UTF_8));
-            }
-        }
+        var input = dirty && query.usesLine()
+            ? "inserted\nfirst\nsecond\nthird\n".getBytes(StandardCharsets.UTF_8) : null;
+        if (!GitectiveKt.sendInput(handler, input)) throw new AssertionError("Could not send input");
         var result = handler.runProcess(35000);
         if (query.command().equals("changes")) {
             if (result.getExitCode() != 0 || !result.getStdout().contains("\"before\"")

@@ -16,7 +16,7 @@ const usage = `Gitective ${version}
   gitective inspect SHA
   gitective changes FILE LINE --json
 
-Lines start at 1. Use --stdin to read unsaved UTF-8 text for a line query.
+Lines start at 1. Use --stdin to read unsaved bytes in the file encoding for a line query.
 Use --zed=line or --zed=file to read the path and optional row from Zed.
 Use --json for structured output. Use -- before paths starting with a dash.
 Template fields: author, authorEmail, date, ago, agoOrDate, sha, message.
@@ -30,7 +30,7 @@ async function readBuffer() {
     if (bytes > 5 * 1024 * 1024) throw new Error("Input exceeds 5 MiB.");
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks, bytes);
 }
 
 // Commit text must never send terminal controls to an editor or shell.
@@ -157,16 +157,14 @@ async function main() {
 main().then(
   (value) => process.stdout.write(plain(value) + "\n"),
   (error: unknown) => {
-    const message =
-      error instanceof GitError
-        ? error.timedOut
-          ? "Git timed out. Try again with a smaller query."
-          : error.stderr.includes("not a git repository")
-            ? "Run this command inside a Git repository."
-            : "Git could not complete the query. Check the repository and revision."
-        : error instanceof Error
-          ? error.message
-          : "Unexpected error.";
+    let message = error instanceof Error ? error.message : "Unexpected error.";
+    if (error instanceof GitError) {
+      if (error.spawnCode === "ENOENT") message = "Git was not found on PATH.";
+      else if (error.timedOut) message = "Git timed out. Try again with a smaller query.";
+      else if (error.stderr.includes("not a git repository"))
+        message = "Run this command inside a Git repository.";
+      else message = "Git could not complete the query. Check the repository and revision.";
+    }
     process.stderr.write(`Gitective: ${plain(message)}\n`);
     process.exitCode = 1;
   },

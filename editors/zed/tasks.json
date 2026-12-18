@@ -40,6 +40,7 @@
     "command": "gitective",
     "args": ["inspect", "$ZED_GIT_SHA"],
     "tags": ["git-command"],
+    "cwd": "$ZED_GIT_REPOSITORY_PATH",
     "save": "none",
     "reveal": "no_focus",
     "show_command": false,

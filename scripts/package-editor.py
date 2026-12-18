@@ -46,5 +46,5 @@ with zipfile.ZipFile(archive) as bundle:
     if bundle.testzip() is not None:
         raise RuntimeError("Invalid archive")
 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n")
+archive.with_suffix(".zip.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
 print(archive.name)

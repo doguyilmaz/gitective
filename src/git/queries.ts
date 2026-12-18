@@ -6,16 +6,14 @@ import { isSafeRelPath } from "../core/revUri";
 import { isValidSha } from "../core/sanitize";
 import { parseShortStat } from "../core/shortstat";
 import { BlameService } from "./blameService";
-import { relPath, RepoResolver } from "./repository";
+import { discoverRepo, relPath } from "./repository";
 import { runGit } from "./run";
 
 export async function locateFile(file: string) {
   const absolute = resolve(file);
-  const [info, metadata] = await Promise.all([
-    new RepoResolver().repoForDir(dirname(absolute)),
-    stat(absolute).catch(() => undefined),
-  ]);
+  const metadata = await stat(absolute).catch(() => undefined);
   if (metadata?.isDirectory()) throw new Error("Expected a file, not a directory.");
+  const info = await discoverRepo(dirname(absolute));
   if (!info) throw new Error("No Git repository found for this file.");
   const path = relPath(info.root, join(info.realDir, basename(absolute)));
   if (!isSafeRelPath(path)) throw new Error("Invalid repository path.");
@@ -25,7 +23,7 @@ export async function locateFile(file: string) {
 export async function blameLine(
   file: Awaited<ReturnType<typeof locateFile>>,
   line: number,
-  contents?: string,
+  contents?: string | Buffer,
 ) {
   const blame = await new BlameService().getBlame({
     key: file.path,
@@ -33,7 +31,11 @@ export async function blameLine(
     relPath: file.path,
     version: 1,
     contents: contents === undefined ? undefined : () => contents,
-    restoreBOM: contents !== undefined && !contents.startsWith("\uFEFF"),
+    restoreBOM:
+      contents !== undefined &&
+      !(typeof contents === "string"
+        ? contents.startsWith("\uFEFF")
+        : contents.toString("utf8", 0, 3) === "\uFEFF"),
   });
   if (!blame) {
     if (file.size === undefined) throw new Error("File not found or inaccessible.");

@@ -1,5 +1,5 @@
 import { basename, dirname, join } from "node:path";
-import type * as vscode from "vscode";
+import * as vscode from "vscode";
 import { parseGitQuery } from "./core/gitQuery";
 import { EMPTY_SHA } from "./core/revUri";
 import type { BlameRequest } from "./git/blameService";
@@ -17,6 +17,18 @@ export interface DocContext {
   userEmail?: string;
 }
 
+// Both APIs are optional on older VS Code hosts.
+function bufferContents(doc: vscode.TextDocument) {
+  const { encoding } = doc as vscode.TextDocument & { encoding?: string };
+  const workspace = vscode.workspace as typeof vscode.workspace & {
+    encode?(text: string, options: { encoding: string }): Thenable<Uint8Array>;
+  };
+  if (encoding && encoding !== "utf8" && encoding !== "utf8bom" && workspace.encode) {
+    return workspace.encode(doc.getText(), { encoding });
+  }
+  return doc.getText();
+}
+
 function workingRequest(doc: vscode.TextDocument, info: RepoInfo, fsPath: string): BlameRequest {
   return {
     key: doc.uri.toString(),
@@ -25,7 +37,7 @@ function workingRequest(doc: vscode.TextDocument, info: RepoInfo, fsPath: string
     relPath: relPath(info.root, join(info.realDir, basename(fsPath))),
     // The editor strips the BOM. Prefer Git's own bytes for a saved file,
     // but always use the virtual buffer for index comparisons.
-    contents: doc.uri.scheme === "file" && !doc.isDirty ? undefined : () => doc.getText(),
+    contents: doc.uri.scheme === "file" && !doc.isDirty ? undefined : () => bufferContents(doc),
     restoreBOM: doc.uri.scheme === "file" && doc.isDirty,
   };
 }

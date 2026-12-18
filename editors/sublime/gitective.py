@@ -1,5 +1,6 @@
 import html
 import os
+import re
 import subprocess
 import threading
 
@@ -26,6 +27,16 @@ def plugin_unloaded():
     for window in sublime.windows():
         for view in window.views():
             clear(view)
+
+
+def buffer_bytes(text, encoding):
+    if encoding in ("UTF-8", "UTF-8 with BOM", "Undefined"):
+        return text.encode("utf-8")
+    match = re.search(r"\((Windows |ISO 8859-)([0-9]+)\)$", encoding)
+    if match:
+        codec = "cp" if match.group(1) == "Windows " else "iso8859-"
+        return text.encode(codec + match.group(2))
+    raise LookupError(encoding)
 
 
 def query(args, data, done):
@@ -71,7 +82,11 @@ class GitectiveCommand(sublime_plugin.TextCommand):
             if view.size() > 5 * 1024 * 1024:
                 return sublime.status_message("Gitective skips buffers over 5 MiB")
             eol = {"Windows": "\r\n", "Mac": "\r"}.get(view.line_endings(), "\n")
-            data = view.substr(sublime.Region(0, view.size())).replace("\n", eol).encode("utf-8")
+            try:
+                data = buffer_bytes(view.substr(sublime.Region(0, view.size())).replace("\n", eol),
+                                    view.encoding())
+            except (LookupError, UnicodeError):
+                return sublime.status_message("Gitective cannot encode this buffer as " + view.encoding())
             if len(data) > 5 * 1024 * 1024:
                 return sublime.status_message("Gitective skips buffers over 5 MiB")
             args.append("--stdin")

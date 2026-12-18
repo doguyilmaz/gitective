@@ -37,7 +37,7 @@ gitective history src/extension.ts 1 --json
 gitective history src/extension.ts
 ```
 
-Lines start at 1. For a line query, `--stdin` reads the complete UTF-8 buffer, up to 5 MiB, without saving it. File history uses the committed path history. Both history commands return up to 200 entries. Use `--` before a path that starts with a dash.
+Lines start at 1. For a line query, `--stdin` reads the complete buffer in the file’s original encoding and line endings, up to 5 MiB, without saving it. File history uses the committed path history. Both history commands return up to 200 entries. Use `--` before a path that starts with a dash.
 
 ## Zed
 
@@ -79,6 +79,8 @@ Build the standalone executable first. Set `IDEA_HOME` to the IntelliJ Platform 
 ```sh
 gradle -p editors/jetbrains buildPlugin verifyPlugin
 ```
+
+For a signed ZIP, set `GITECTIVE_CERTIFICATE_CHAIN` and `GITECTIVE_PRIVATE_KEY` to absolute paths to the PEM certificate chain and private key outside the checkout. Set `GITECTIVE_PRIVATE_KEY_PASSWORD` for an encrypted key. Run `gradle -p editors/jetbrains signPlugin verifyPluginSignature` and use the verified `-signed.zip`.
 
 Choose **Settings → Plugins → Install Plugin from Disk** and select the ZIP in `editors/jetbrains/build/distributions/`. This ZIP contains the executable for the build machine. In a trusted local project, right-click in the editor and choose **Gitective**. Hover over an inline annotation for details. Move to another line to dismiss it. **Show Changes** opens the IDE diff viewer. Customize the annotation under **Settings → Tools → Gitective**.
 

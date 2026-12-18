@@ -36,18 +36,16 @@ async function identity(root: string): Promise<Pick<RepoInfo, "userName" | "user
 
 // rev-parse returns a symlink-resolved root, so resolve the queried dir the
 // same way or relative paths computed against the root escape the repo
-async function discover(
+export async function discoverRepo(
   dir: string,
-  identities: Map<string, ReturnType<typeof identity>>,
+  identities = new Map<string, ReturnType<typeof identity>>(),
 ): Promise<RepoInfo | undefined> {
-  const realDir = await realpath(dir).catch(() => dir);
-  let root: string;
-  try {
-    root = (await runGit(["rev-parse", "--show-toplevel"], { cwd: realDir })).replace(/\r?\n$/, "");
-  } catch (error) {
-    if (error instanceof GitError) return undefined;
-    throw error;
-  }
+  const realDir = await realpath(dir).catch(() => undefined);
+  if (!realDir) return undefined;
+  const root = (await runGit(["rev-parse", "--show-toplevel"], { cwd: realDir })).replace(
+    /\r?\n$/,
+    "",
+  );
   if (!root) return undefined;
   let user = identities.get(root);
   if (!user) {
@@ -79,7 +77,12 @@ export class RepoResolver {
     }
 
     const entry: CacheEntry = {
-      promise: discover(dir, this.identities)
+      promise: discoverRepo(dir, this.identities)
+        .catch((error) => {
+          // Background editor lookups stay quiet when Git is unavailable.
+          if (error instanceof GitError) return undefined;
+          throw error;
+        })
         .then((info) => {
           if (info) this.onDiscovered?.(info);
           else entry.negativeAt = Date.now();

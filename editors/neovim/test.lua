@@ -64,6 +64,16 @@ local function check()
   vim.wait(300)
   assert(#marks() == 0)
   assert(vim.fn.readfile(file)[1] == "first")
+
+  local latin = dir .. "/latin1.txt"
+  vim.fn.writefile({ "caf\233", "same" }, latin)
+  git("add", "latin1.txt")
+  git("commit", "-qm", "latin1")
+  vim.cmd("edit! ++enc=latin1 " .. vim.fn.fnameescape(latin))
+  assert(api.nvim_get_current_line() == "café")
+  api.nvim_buf_set_lines(0, 1, 2, false, { "edited" })
+  api.nvim_win_set_cursor(0, { 1, 0 })
+  popup("Blame", "latin1")
 end
 
 local ok, err = pcall(check)

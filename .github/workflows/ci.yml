@@ -12,7 +12,7 @@ jobs:
   verify:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,14 +34,21 @@ jobs:
       - run: bun run build:cli
         if: runner.os == 'Linux'
       - name: Check standalone editor packages
-        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GITECTIVE_TEST_CLI: ${{ github.workspace }}/dist/bin/gitective${{ runner.os == 'Windows' && '.exe' || '' }}
         run: |
           bun run build:standalone
-          GITECTIVE_TEST_CLI="$PWD/dist/bin/gitective" bun test test/cli.test.ts
+          bun test test/cli.test.ts
           for editor in cli neovim zed sublime; do
             python3 scripts/package-editor.py "$editor"
           done
-          (cd dist && sha256sum -c *.zip.sha256)
+          cd dist
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            shasum -a 256 -c *.zip.sha256
+          else
+            sha256sum -c *.zip.sha256
+          fi
       - name: Test Neovim integration
         if: runner.os == 'Linux'
         run: |
