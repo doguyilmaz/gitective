@@ -47,8 +47,12 @@ const COMMANDS = [
 suite("gitective", () => {
   const config = () => vscode.workspace.getConfiguration("gitective");
   const set = (key, value) => config().update(key, value, vscode.ConfigurationTarget.Global);
-  suiteSetup(() => set("hover.avatars", false));
-  suiteTeardown(async () => {
+  suiteSetup(async function () {
+    this.timeout(20000);
+    await set("hover.avatars", false);
+  });
+  suiteTeardown(async function () {
+    this.timeout(20000);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await set("hover.avatars", undefined);
   });
