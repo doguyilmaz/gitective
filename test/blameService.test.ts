@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { lineBlameAt, UNCOMMITTED_SHA } from "../src/core/blame";
 import * as runner from "../src/git/run";
 import { BlameService } from "../src/git/blameService";
-import { commitFile, makeRepo } from "./helpers";
+import { commitFile, git, makeRepo } from "./helpers";
 
 const FILE = "src/app.ts";
 const V1 = "line one\nline two\nline three\n";
@@ -268,6 +268,34 @@ describe("BlameService options", () => {
     expect(lineBlameAt((await new BlameService().getBlame(req))!, 2)?.line.sha).toBe(original);
     await writeFile(join(repo, ".git-blame-ignore-revs"), "not-a-sha\n");
     expect(lineBlameAt((await new BlameService().getBlame(req))!, 2)?.line.sha).toBe(reformat);
+  });
+
+  test("a missing blame.ignoreRevsFile from git config does not hide blame", async () => {
+    const { repo, original, reformat } = await repoWithWhitespaceCommit();
+    const req = { key: `${repo}/${WS_FILE}`, version: 1, repoRoot: repo, relPath: WS_FILE };
+    const { writeFile } = await import("node:fs/promises");
+    const authorOfLine2 = async () =>
+      lineBlameAt((await new BlameService().getBlame(req)) ?? [], 2)?.line.sha;
+
+    await git(repo, "config", "blame.ignoreRevsFile", "missing-revs");
+    expect(await authorOfLine2()).toBe(reformat);
+    await writeFile(join(repo, ".git-blame-ignore-revs"), `${reformat}\n`);
+    expect(await authorOfLine2()).toBe(original);
+    await writeFile(join(repo, ".git-blame-ignore-revs"), "not-a-sha\n");
+    expect(await authorOfLine2()).toBe(reformat);
+  });
+
+  test("an existing blame.ignoreRevsFile from git config stays in effect", async () => {
+    const { repo, original, reformat } = await repoWithWhitespaceCommit();
+    const req = { key: `${repo}/${WS_FILE}`, version: 1, repoRoot: repo, relPath: WS_FILE };
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(join(repo, "other-revs"), `${reformat}\n`);
+    await git(repo, "config", "blame.ignoreRevsFile", "other-revs");
+    const blame = await new BlameService().getBlame(req);
+    expect(lineBlameAt(blame ?? [], 2)?.line.sha).toBe(original);
+    await writeFile(join(repo, ".git-blame-ignore-revs"), "not-a-sha\n");
+    const fallback = await new BlameService().getBlame(req);
+    expect(lineBlameAt(fallback ?? [], 2)?.line.sha).toBe(original);
   });
 
   test("configure clears the cache only when options change", async () => {

@@ -138,8 +138,6 @@ export class BlameService {
       throw new Error(`invalid revision: ${req.sha}`);
     }
 
-    const args = ["blame", "--incremental"];
-    if (this.options.ignoreWhitespace) args.push("-w");
     const revsFile = join(req.repoRoot, IGNORE_REVS_FILE);
     const withRevs =
       this.options.ignoreRevsFile &&
@@ -148,37 +146,39 @@ export class BlameService {
         () => false,
       ));
     if (signal.aborted) return undefined;
-    if (withRevs) args.push("--ignore-revs-file", IGNORE_REVS_FILE);
-    if (req.sha !== undefined) args.push(req.sha);
-    else if (contents !== undefined) args.push("--contents=-");
-    args.push("--", req.relPath);
-
-    const run = async (argv: string[]) => {
-      const output = await runGit(argv, { cwd: req.repoRoot, stdin: contents, signal });
+    const target =
+      req.sha !== undefined ? [req.sha] : contents !== undefined ? ["--contents=-"] : [];
+    const run = async (revsArgs: string[]) => {
+      const args = ["blame", "--incremental"];
+      if (this.options.ignoreWhitespace) args.push("-w");
+      args.push(...revsArgs, ...target, "--", req.relPath);
+      const output = await runGit(args, { cwd: req.repoRoot, stdin: contents, signal });
       if (signal.aborted) return undefined;
       this.recordSize(req.key, signal, output.length);
       return parseIncremental(output);
     };
-    try {
-      return await run(args);
-    } catch (error) {
-      if (!(error instanceof GitError)) throw error;
-      // a malformed or missing ignore-revs file must not take blame down with it
-      if (withRevs && /ignore-revs|could not open|invalid object name/i.test(error.stderr)) {
-        const retry = args.filter(
-          (arg, i) => arg !== "--ignore-revs-file" && args[i - 1] !== "--ignore-revs-file",
-        );
-        try {
-          return await run(retry);
-        } catch (retryError) {
-          if (retryError instanceof GitError && retryError.exitCode === 128) return undefined;
-          throw retryError;
-        }
+    // Git dies on a malformed or missing ignore-revs file, whether it comes from
+    // the repo root or from the user's blame.ignoreRevsFile. Drop only the bad one.
+    const repoRevs = withRevs ? [["--ignore-revs-file", IGNORE_REVS_FILE]] : [];
+    const attempts = [
+      ...repoRevs,
+      [],
+      ...repoRevs.map((revs) => ["--no-ignore-revs-file", ...revs]),
+      ["--no-ignore-revs-file"],
+    ];
+    for (const [index, revsArgs] of attempts.entries()) {
+      try {
+        return await run(revsArgs);
+      } catch (error) {
+        if (!(error instanceof GitError)) throw error;
+        const badRevs = /ignore-revs|could not open|invalid object name/i.test(error.stderr);
+        if (badRevs && index < attempts.length - 1) continue;
+        // exit 128 covers all expected can't-blame states: untracked, unborn HEAD, path absent in rev
+        if (error.exitCode === 128) return undefined;
+        throw error;
       }
-      // exit 128 covers all expected can't-blame states: untracked, unborn HEAD, path absent in rev
-      if (error.exitCode === 128) return undefined;
-      throw error;
     }
+    return undefined;
   }
 
   invalidateDoc(key: string, cancel = false): void {
