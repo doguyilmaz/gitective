@@ -17,6 +17,7 @@ export interface RunOptions {
   cwd: string;
   stdin?: string | Uint8Array;
   signal?: AbortSignal;
+  // 0 disables the limit
   timeoutMs?: number;
   env?: Record<string, string>;
 }
@@ -27,7 +28,8 @@ export function runGit(args: string[], opts: RunOptions): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(
       "git",
-      args,
+      // signature text would otherwise precede every parsed log and show record
+      ["-c", "log.showSignature=false", ...args],
       {
         cwd: opts.cwd,
         signal: opts.signal,

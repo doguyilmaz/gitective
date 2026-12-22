@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { mkdir, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspectCommit } from "../src/git/queries";
 import { GitError, runGit } from "../src/git/run";
 import { relPath, RepoResolver } from "../src/git/repository";
 import { commitFile, git, makeRepo, tempDir } from "./helpers";
@@ -35,6 +37,22 @@ describe("runGit", () => {
     const promise = runGit(["--version"], { cwd: tmpdir(), signal: controller.signal });
     controller.abort();
     await expect(promise).rejects.toBeDefined();
+  });
+});
+
+describe("signed commits", () => {
+  test("log.showSignature does not leak verification text into parsed output", async () => {
+    const repo = await makeRepo();
+    const key = join(await tempDir(), "key");
+    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
+    await git(repo, "config", "gpg.format", "ssh");
+    await git(repo, "config", "user.signingkey", `${key}.pub`);
+    await git(repo, "config", "commit.gpgsign", "true");
+    const sha = await commitFile(repo, "a.txt", "one\n", "signed");
+    await git(repo, "config", "log.showSignature", "true");
+
+    expect(await runGit(["show", "-s", "--format=%B", sha], { cwd: repo })).toBe("signed\n\n");
+    expect(await inspectCommit(repo, sha)).toMatchObject({ sha, message: "signed" });
   });
 });
 
