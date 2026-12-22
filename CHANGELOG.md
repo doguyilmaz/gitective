@@ -1,7 +1,10 @@
 # Changelog
 
-## 1.1.0 (Unreleased)
+## 1.1.1
 
+- Let reverts and detached checkouts finish however long hooks or commit signing take.
+- Keep blame visible when `blame.ignoreRevsFile` in the Git configuration names a missing file.
+- Keep signature text out of commit details and copied messages when `log.showSignature` is on.
 - Refresh the extension icon. The existing VS Code settings and shortcuts keep their defaults.
 - Add local builds of standalone platform packages for Neovim, JetBrains, Sublime Text and Zed tasks. These experimental integrations are separate from the VS Code extension.
 - Show changes in the JetBrains diff viewer and inspect commits from the Zed Git Graph menu.
