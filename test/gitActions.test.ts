@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -8,7 +8,7 @@ import {
   revertCommit,
   validRefName,
 } from "../src/git/actions";
-import { GitError } from "../src/git/run";
+import * as run from "../src/git/run";
 import { commitFile, git, makeRepo } from "./helpers";
 
 async function twoCommits() {
@@ -51,7 +51,7 @@ describe("git actions", () => {
   test("revert conflict surfaces git's error", async () => {
     const { repo, sha1 } = await twoCommits();
     await commitFile(repo, "a.txt", "three\n", "third");
-    await expect(revertCommit(repo, sha1)).rejects.toBeInstanceOf(GitError);
+    await expect(revertCommit(repo, sha1)).rejects.toBeInstanceOf(run.GitError);
     await git(repo, "revert", "--abort");
   });
 
@@ -60,7 +60,23 @@ describe("git actions", () => {
     await checkoutDetached(repo, sha1);
     expect((await git(repo, "rev-parse", "HEAD")).trim()).toBe(sha1);
     await writeFile(join(repo, "a.txt"), "dirty\n");
-    await expect(checkoutDetached(repo, sha2)).rejects.toBeInstanceOf(GitError);
+    await expect(checkoutDetached(repo, sha2)).rejects.toBeInstanceOf(run.GitError);
+  });
+
+  test("revert and checkout are never killed halfway by the query timeout", async () => {
+    const { repo, sha1, sha2 } = await twoCommits();
+    const runGit = spyOn(run, "runGit");
+    try {
+      await revertCommit(repo, sha2);
+      await checkoutDetached(repo, sha1);
+      const timeouts = runGit.mock.calls.map(([args, opts]) => [args[0], opts.timeoutMs]);
+      expect(timeouts).toEqual([
+        ["revert", 0],
+        ["switch", 0],
+      ]);
+    } finally {
+      runGit.mockRestore();
+    }
   });
 
   test("invalid shas are refused before touching git", async () => {

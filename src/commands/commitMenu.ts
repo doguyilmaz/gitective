@@ -131,7 +131,10 @@ async function runGitAction(
   done: string,
 ): Promise<void> {
   try {
-    await work();
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Window, title: "Gitective: running git" },
+      work,
+    );
     services.blame.invalidateRepo(repoRoot);
     void vscode.window.showInformationMessage(`Gitective: ${done}`);
   } catch (error) {

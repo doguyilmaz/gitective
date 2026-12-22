@@ -1,6 +1,10 @@
 import { isValidSha } from "../core/sanitize";
 import { GitError, runGit } from "./run";
 
+// Hooks, signing prompts and large checkouts can outlast any limit, and killing
+// git midway leaves a half-applied working tree.
+const NO_TIMEOUT = 0;
+
 function assertSha(sha: string): void {
   if (!isValidSha(sha)) throw new Error(`invalid revision: ${sha}`);
 }
@@ -28,10 +32,10 @@ export async function createTag(repoRoot: string, name: string, sha: string): Pr
 
 export async function revertCommit(repoRoot: string, sha: string): Promise<void> {
   assertSha(sha);
-  await runGit(["revert", "--no-edit", sha], { cwd: repoRoot });
+  await runGit(["revert", "--no-edit", sha], { cwd: repoRoot, timeoutMs: NO_TIMEOUT });
 }
 
 export async function checkoutDetached(repoRoot: string, sha: string): Promise<void> {
   assertSha(sha);
-  await runGit(["switch", "--detach", sha], { cwd: repoRoot });
+  await runGit(["switch", "--detach", sha], { cwd: repoRoot, timeoutMs: NO_TIMEOUT });
 }
