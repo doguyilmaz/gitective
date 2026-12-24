@@ -8,7 +8,9 @@ on:
         default: false
   push:
     branches: [main]
+    paths-ignore: ["**.md", LICENSE]
   pull_request:
+    paths-ignore: ["**.md", LICENSE]
 
 permissions:
   contents: read
@@ -43,7 +45,10 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
       - run: bun run build:cli
         if: matrix.os == 'ubuntu-latest'
+      - run: bun test test/cli.test.ts
+        if: matrix.os != 'ubuntu-latest' && !inputs.release
       - name: Check standalone editor packages
+        if: inputs.release
         shell: bash
         env:
           GITECTIVE_TEST_CLI: ${{ github.workspace }}/dist/bin/gitective${{ runner.os == 'Windows' && '.exe' || '' }}
@@ -73,6 +78,8 @@ jobs:
             dist/*.zip.sha256
       - name: Test Neovim integration
         if: matrix.os == 'ubuntu-latest'
+        env:
+          PACKAGED: ${{ inputs.release }}
         run: |
           archive="$RUNNER_TEMP/nvim.tar.gz"
           curl -fsSL --retry 3 https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-x86_64.tar.gz -o "$archive"
@@ -80,8 +87,10 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           nvim="$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim"
           "$nvim" --headless -u NONE -l editors/neovim/test.lua
-          unzip -q dist/gitective-neovim-*.zip -d "$RUNNER_TEMP"
-          GITECTIVE_NVIM_DIR="$RUNNER_TEMP/gitective.nvim" "$nvim" --headless -u NONE -l editors/neovim/test.lua
+          if [[ "$PACKAGED" == true ]]; then
+            unzip -q dist/gitective-neovim-*.zip -d "$RUNNER_TEMP"
+            GITECTIVE_NVIM_DIR="$RUNNER_TEMP/gitective.nvim" "$nvim" --headless -u NONE -l editors/neovim/test.lua
+          fi
       - if: matrix.os != 'ubuntu-24.04-arm' && matrix.os != 'macos-15-intel'
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run test:vsc
         env:
@@ -89,9 +98,9 @@ jobs:
       - if: matrix.os != 'ubuntu-24.04-arm' && matrix.os != 'macos-15-intel'
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run test:vsc
       - run: bun run package
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && inputs.release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && inputs.release
         with:
           name: vsix
           if-no-files-found: error
