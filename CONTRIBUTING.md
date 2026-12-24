@@ -60,10 +60,17 @@ All five must pass before a PR. For changes to the shared Git code, also run `bu
 
 Run `python3 -B scripts/marketplace.py` to prepare the proposed GitHub metadata, JetBrains listing fields and Package Control entry in `dist/listings`. The Package Control entry uses GitHub release assets and belongs in the channel’s `repository/g.json`. The first JetBrains upload is manual. Set `GITECTIVE_VENDOR_NAME` locally and as a repository variable for the public display name. Without it, builds use the publisher ID. The JetBrains plugin ID and vendor URL use the existing publisher namespace.
 
-**Prepare release** runs manually. Its default builds five native targets and a VSIX without publishing. Creating a GitHub release requires an existing matching tag, a changelog heading with the released version, the publish checkbox and the same tag typed into the confirmation field. Public releases omit JetBrains packages unless `include_jetbrains` is selected and every platform ZIP passes Plugin Verifier. Protect the `github-release` environment with required reviewers.
+To release a version, set it in `package.json`, add a section with the same heading to `CHANGELOG.md`, commit both and push a tag:
 
-**Publish one channel** verifies the published assets against the SHA-256 digest of `SHA256SUMS` printed by the preparation run. Select the same tag. The default `verify` action performs no upload. Protect each channel environment with required reviewers and restrict deployments to release tags.
+```sh
+git tag v1.2.3
+git push origin main v1.2.3
+```
+
+The tag starts **Release**. It builds and tests the packages on five systems and runs Plugin Verifier on every JetBrains package. It creates the GitHub release last, with all files, their checksums and that changelog section. If a step fails, nothing is published. Pushes to `main` and pull requests only run checks. To rehearse a release, start **Release** manually on a branch. It builds and checks everything and publishes nothing.
+
+After the GitHub release, **Publish to stores** starts with the `all` channel and uploads to VS Code, Open VSX and JetBrains. It first checks the release files against the SHA-256 digest of `SHA256SUMS`. When a store fails, choose **Re-run failed jobs** in that run. To publish one channel by hand, start the workflow on the tag with the digest from the summary of the **Release** run. The default `verify` action uploads nothing. Restrict the `github-release` and channel environments to `v*` tags. Adding required reviewers to them pauses each release until someone approves it.
 
 - Configure each registry’s trusted publisher for `publish.yml` and the matching `vscode` or `open-vsx` environment. Only this job requests an OIDC token.
-- The `jetbrains` environment uses `JETBRAINS_TOKEN` for subsequent updates. Choose one platform per run. Pass the absolute path of the versioned ZIP from `dist/release` to `gradle -p editors/jetbrains -PverifyArchive="$zip" verifyPlugin`. Python checks the declared OS and CPU against the filename and executable. Plugin Verifier checks the remaining dependencies and IDE compatibility, even on a different host platform.
-- The `neovim` environment uses `NEOVIM_TOKEN` with write access only to the dedicated `gitective.nvim` repository. Initialize its `main` branch before syncing. The generated checkout includes the CLI digests for that tag.
+- The `jetbrains` environment uses `JETBRAINS_TOKEN` and uploads one package per platform. To check a package locally, pass its absolute path to `gradle -p editors/jetbrains -PverifyArchive="$zip" verifyPlugin`. Python checks the declared OS and CPU against the filename and executable. Plugin Verifier checks the remaining dependencies and IDE compatibility, even on a different host platform.
+- The `neovim` channel runs only by hand. Its environment uses `NEOVIM_TOKEN` with write access only to the dedicated `gitective.nvim` repository. Initialize its `main` branch before syncing. The generated checkout includes the CLI digests for that tag.

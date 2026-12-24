@@ -1,26 +1,16 @@
-name: Prepare release
+name: Release
 
 on:
+  push:
+    tags: ["v*.*.*"]
+  # A manual run builds and checks every package without publishing.
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Create a public GitHub release from an existing version tag
-        type: boolean
-        default: false
-      include_jetbrains:
-        description: Verify each native JetBrains ZIP for inclusion in a public release
-        type: boolean
-        default: false
-      confirm:
-        description: To publish, type the exact tag selected for this run
-        type: string
-        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: prepare-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -30,15 +20,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Require the matching tag for public releases
-        if: inputs.publish
-        env:
-          CONFIRM: ${{ inputs.confirm }}
+      - name: Match the tag, version and changelog
         run: |
-          test "$GITHUB_REF_TYPE" = tag
-          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-          test "$CONFIRM" = "$GITHUB_REF_NAME"
-          grep -Fxq "## ${CONFIRM#v}" CHANGELOG.md
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+          fi
+          python3 -B scripts/release.py notes >> "$GITHUB_STEP_SUMMARY"
 
   builds:
     needs: validate
@@ -48,6 +35,8 @@ jobs:
 
   assemble:
     needs: builds
+    outputs:
+      digest: ${{ steps.sums.outputs.digest }}
     env:
       GITECTIVE_VENDOR_NAME: ${{ vars.GITECTIVE_VENDOR_NAME }}
     runs-on: ubuntu-latest
@@ -61,31 +50,20 @@ jobs:
           merge-multiple: true
       - run: python3 scripts/release.py stage
       - uses: ./.github/actions/gradle
-      - name: Verify shared IntelliJ code and build native variants
+      - name: Build the JetBrains packages
         run: |
           cp -R dist/native/linux-x64/bin dist/bin
-          gradle -p editors/jetbrains verifyPlugin
           gradle -p editors/jetbrains -PnativeDir="$PWD/dist/native" buildPluginVariants
       - name: Check package identity and engine hashes
         run: python3 -B scripts/release.py bundle
-      - name: Verify every selected JetBrains archive before public distribution
-        if: inputs.include_jetbrains || !inputs.publish
-        run: |
-          for zip in "$PWD"/dist/release/gitective-jetbrains-*.zip; do
-            gradle -p editors/jetbrains -PverifyArchive="$zip" verifyPlugin
-          done
-      - name: Keep unverified JetBrains archives out of public releases
-        if: inputs.publish && !inputs.include_jetbrains
-        run: |
-          mkdir dist/local-only
-          mv dist/release/gitective-jetbrains-*.zip dist/local-only/
-          grep -v '  gitective-jetbrains-' dist/release/SHA256SUMS > dist/public-sums
-          mv dist/public-sums dist/release/SHA256SUMS
       - name: Check final release checksums
+        id: sums
         run: |
           cd dist/release
           sha256sum -c SHA256SUMS
-          sha256sum SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          digest=$(sha256sum SHA256SUMS | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "SHA256SUMS: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Test the generated Neovim checkout offline
         run: |
           python3 -B scripts/neovim.py dist/release/SHA256SUMS "$RUNNER_TEMP/plugin"
@@ -107,21 +85,65 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  github:
+  jetbrains:
     needs: assemble
-    if: inputs.publish && github.ref_type == 'tag'
+    strategy:
+      matrix:
+        target: [darwin-arm64, darwin-x64, linux-arm64, linux-x64, windows-x64]
+    env:
+      GITECTIVE_VENDOR_NAME: ${{ vars.GITECTIVE_VENDOR_NAME }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/gradle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distribution
+          path: packages
+      - name: Verify the package against the IDE
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          zip=$(realpath packages/gitective-jetbrains-*-"$TARGET.zip")
+          gradle -p editors/jetbrains -PverifyArchive="$zip" verifyPlugin
+
+  github:
+    needs: [assemble, jetbrains]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: github-release
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: distribution
           path: packages
-      - name: Publish the verified files once
+      - name: Create the release from the verified files
         env:
           GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.assemble.outputs.digest }}
         run: |
-          (cd packages && sha256sum -c SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          (cd packages && echo "$DIGEST  SHA256SUMS" | sha256sum -c - && sha256sum -c SHA256SUMS)
+          python3 -B scripts/release.py notes > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" packages/* --verify-tag --generate-notes --notes-file "$RUNNER_TEMP/notes.md"
+
+  # Trusted publishers accept only publish.yml, so the stores run as their own workflow.
+  stores:
+    needs: [assemble, github]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start publishing to the stores
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.assemble.outputs.digest }}
+        run: |
+          gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f channel=all -f digest="$DIGEST"
