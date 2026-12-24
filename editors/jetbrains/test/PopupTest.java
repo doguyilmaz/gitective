@@ -43,6 +43,12 @@ public class PopupTest extends BasePlatformTestCase {
             assertEquals(1, inlays.getAfterLineEndElementsForLogicalLine(0).size());
             editor.getCaretModel().moveToOffset(editor.getDocument().getLineStartOffset(1));
             assertTrue(inlays.getAfterLineEndElementsForLogicalLine(0).isEmpty());
+            var details = inline.getClass().getClassLoader().loadClass("dev.gitective.LineNoteKt")
+                .getDeclaredMethod("details", String.class);
+            details.setAccessible(true);
+            var header = "0123456 · Sample Author · Dec 22, 2026 at 5:43 AM\n";
+            checkFits((JTextArea) details.invoke(null, header + "Short subject"));
+            checkFits((JTextArea) details.invoke(null, header + "A long subject that wraps ".repeat(8)));
             editor.getCaretModel().moveToOffset(0);
             checkPopup(frame, "Blame", "crlf");
             checkPopup(frame, "Inspect", "crlf");
@@ -58,6 +64,13 @@ public class PopupTest extends BasePlatformTestCase {
         } finally {
             frame.dispose();
         }
+    }
+
+    private void checkFits(JTextArea text) {
+        var size = text.getPreferredSize();
+        text.setSize(size.width, Short.MAX_VALUE);
+        var needed = text.getUI().getPreferredSize(text).height;
+        assertTrue("Hover card is " + size.height + " px high and needs " + needed, size.height >= needed);
     }
 
     private void checkPopup(JFrame frame, String id, String expected) {

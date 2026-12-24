@@ -10,8 +10,21 @@ import com.intellij.openapi.editor.markup.TextAttributes
 import com.intellij.openapi.util.Key
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBTextArea
+import java.awt.Dimension
 import java.awt.Graphics2D
 import java.awt.geom.Rectangle2D
+
+internal fun details(text: String) = JBTextArea(text).apply {
+    isEditable = false
+    isOpaque = false
+    val column = getFontMetrics(font).charWidth('m')
+    val width = minOf(preferredSize.width + column, 60 * column)
+    lineWrap = true
+    wrapStyleWord = true
+    // Swing counts wrapped lines only once the width is set.
+    setSize(width, Short.MAX_VALUE.toInt())
+    preferredSize = Dimension(width, preferredSize.height)
+}
 
 internal class LineNote(private val text: String) : EditorCustomElementRenderer {
     companion object {
@@ -39,14 +52,7 @@ internal class LineNote(private val text: String) : EditorCustomElementRenderer 
                 override fun mouseMoved(event: EditorMouseEvent) {
                     val entered = event.inlay === note
                     if (entered && !over) {
-                        val details = JBTextArea(result.substringAfter('\n')).apply {
-                            isEditable = false
-                            isOpaque = false
-                            lineWrap = true
-                            wrapStyleWord = true
-                            columns = 60
-                        }
-                        HintManager.getInstance().showInformationHint(editor, details)
+                        HintManager.getInstance().showInformationHint(editor, details(result.substringAfter('\n')))
                     }
                     over = entered
                 }
