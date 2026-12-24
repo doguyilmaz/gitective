@@ -52,7 +52,7 @@ Extract the archive and run `python3 install.py` inside the extracted `gitective
 Use Neovim 0.10.0 or later. On macOS and Linux, set `target` to `darwin-arm64`, `darwin-x64`, `linux-arm64` or `linux-x64` and `version` to the latest release.
 
 ```sh
-version=1.1.1 target=darwin-arm64
+version=1.1.2 target=darwin-arm64
 plugins="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/plugins/start"
 curl -fsSLO "https://github.com/doguyilmaz/gitective/releases/download/v$version/gitective-neovim-$version-$target.zip"
 mkdir -p "$plugins"

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2
+
+- Show the full commit message in the JetBrains hover card. The last lines were cut off.
+
 ## 1.1.1
 
 - Let reverts and detached checkouts finish however long hooks or commit signing take.

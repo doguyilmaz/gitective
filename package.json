@@ -2,7 +2,7 @@
   "name": "gitective",
   "displayName": "Gitective",
   "description": "See who changed a line, inspect the commit and follow its history through diffs and renames in VS Code.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "publisher": "doguyilmaz",
   "license": "MIT",
   "repository": {
