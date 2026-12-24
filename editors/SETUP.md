@@ -74,7 +74,9 @@ In `Packages/User/Gitective.sublime-settings` set `inline_format` to a template 
 
 ## JetBrains
 
-Build the standalone executable first. Set `IDEA_HOME` to the IntelliJ Platform installation directory containing `lib` and `plugins` (the app's `Contents` directory on macOS). Use platform build 261 or later and set `JAVA_HOME` to a JDK 21 installation. Use Gradle 9.8.1. Without `IDEA_HOME`, Gradle downloads the pinned IntelliJ IDEA SDK.
+In an IDE based on IntelliJ Platform build 261 (2026.1) or later, search for **Gitective** in **Settings → Plugins → Marketplace** or [open its Marketplace page](https://plugins.jetbrains.com/plugin/37501-gitective). The IDE installs the package for your operating system and processor.
+
+To build the plugin yourself, build the standalone executable first. Set `IDEA_HOME` to the IntelliJ Platform installation directory containing `lib` and `plugins` (the app's `Contents` directory on macOS). Use platform build 261 or later and set `JAVA_HOME` to a JDK 21 installation. Use Gradle 9.8.1. Without `IDEA_HOME`, Gradle downloads the pinned IntelliJ IDEA SDK.
 
 ```sh
 gradle -p editors/jetbrains buildPlugin verifyPlugin

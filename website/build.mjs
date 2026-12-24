@@ -10,6 +10,7 @@ const links = {
   repo: repository.url.replace(/\.git$/, ""),
   marketplace: `https://marketplace.visualstudio.com/items?itemName=${publisher}.${name}`,
   openvsx: `https://open-vsx.org/extension/${publisher}/${name}`,
+  jetbrains: `https://plugins.jetbrains.com/plugin/37501-${name}`,
 };
 
 const template = await readFile(resolve(import.meta.dirname, "index.html"), "utf8");

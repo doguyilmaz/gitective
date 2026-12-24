@@ -20,7 +20,7 @@ Find the commit, inspect the diff and follow the line across file renames.</p>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-ff9a27"></a>
 </p>
 
-Use the published extension in VS Code or an editor with access to [Open VSX](https://open-vsx.org/extension/doguyilmaz/gitective). For JetBrains IDEs, Neovim, Sublime Text and Zed, see [local integrations](#other-editors).
+Use the published extension in VS Code or an editor with access to [Open VSX](https://open-vsx.org/extension/doguyilmaz/gitective). JetBrains IDEs have their own plugin on the [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37501-gitective). For Neovim, Sublime Text and Zed, see [local integrations](#other-editors).
 
 ## Start in VS Code
 
@@ -103,7 +103,7 @@ Inline Blame.
 
 If your editor uses Open VSX, search its extension gallery for **Gitective**. Availability depends on the editor’s registry and policies.
 
-The integrations below are experimental. Follow the [setup guide](editors/SETUP.md) to build a package for your operating system and processor. Each includes a local helper and runs queries on demand. Git must be on your PATH.
+The integrations below are experimental. In JetBrains IDEs 2026.1 or later, search for **Gitective** in **Settings → Plugins** or [install from the Marketplace](https://plugins.jetbrains.com/plugin/37501-gitective). For the others, follow the [setup guide](editors/SETUP.md) to build a package for your operating system and processor. Each includes a local helper and runs queries on demand. Git must be on your PATH.
 
 | Editor                                    | How to use it                                                           | Unsaved text             |
 | ----------------------------------------- | ----------------------------------------------------------------------- | ------------------------ |
