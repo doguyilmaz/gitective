@@ -4,7 +4,11 @@ VS Code uses its own extension. The optional integrations below run the Gitectiv
 
 ## Platform packages
 
-Choose an archive built for your operating system and processor. The standalone packages include the runtime and require only Git on the editor’s PATH. Run these commands from the repository root to build for the current machine with Bun and Python 3.
+Download the archive for your operating system and processor from the [latest release](https://github.com/doguyilmaz/gitective/releases/latest). The standalone packages include the runtime and require only Git on the editor’s PATH.
+
+On macOS, download with `curl` as shown for each editor. Browsers quarantine downloads, and macOS then blocks the helper because it is not notarized.
+
+To build for the current machine instead, run these commands from the repository root with Bun and Python 3.
 
 ```sh
 bun install --frozen-lockfile
@@ -15,7 +19,7 @@ python3 scripts/package-editor.py sublime
 python3 scripts/package-editor.py zed
 ```
 
-Each packaging command creates a ZIP and a SHA-256 checksum in `dist/`. The executable is in `bin/` inside the archive. JetBrains uses a separate Gradle build described below. These packages are for local installation.
+Each packaging command creates a ZIP and a SHA-256 checksum in `dist/`. The executable is in `bin/` inside the archive. JetBrains uses a separate Gradle build described below.
 
 ## CLI
 
@@ -45,7 +49,17 @@ Extract the archive and run `python3 install.py` inside the extracted `gitective
 
 ## Neovim
 
-Use Neovim 0.10.0 or later. The [plugin-manager build](neovim/README.md) provides `:GitectiveInstall`. For offline installation, use the platform ZIP. Extract the archive under `<stdpath("data")>/site/pack/plugins/start/` so that the plugin is in `gitective.nvim/`. Restart Neovim. For lazy.nvim, point `dir` to the extracted folder instead.
+Use Neovim 0.10.0 or later. On macOS and Linux, set `target` to `darwin-arm64`, `darwin-x64`, `linux-arm64` or `linux-x64` and `version` to the latest release.
+
+```sh
+version=1.1.1 target=darwin-arm64
+plugins="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/plugins/start"
+curl -fsSLO "https://github.com/doguyilmaz/gitective/releases/download/v$version/gitective-neovim-$version-$target.zip"
+mkdir -p "$plugins"
+unzip -q "gitective-neovim-$version-$target.zip" -d "$plugins"
+```
+
+On Windows, extract the `windows-x64` archive under `<stdpath("data")>/site/pack/plugins/start/` so that the plugin is in `gitective.nvim/`. Restart Neovim. For lazy.nvim, point `dir` to the extracted folder instead.
 
 ```lua
 {
@@ -68,7 +82,14 @@ Run `:GitectiveInline` to annotate the current line until you move or edit. Use 
 
 ## Sublime Text
 
-In Sublime Text 4, choose **Preferences → Browse Packages** and extract the archive there. Keep the `Gitective` folder intact so the executable stays alongside the plugin. Run a Gitective command from the command palette or context menu. Blame and commit details use popups, history opens a read-only output panel, and the inline annotation clears on movement or edit.
+Use Sublime Text 4. On macOS, replace `arm64` with `x64` for an Intel processor.
+
+```sh
+curl -fsSLO https://github.com/doguyilmaz/gitective/releases/latest/download/Gitective-osx-arm64.sublime-package
+unzip -q Gitective-osx-arm64.sublime-package -d "$HOME/Library/Application Support/Sublime Text/Packages"
+```
+
+On Linux and Windows, download the matching `.sublime-package` file, which is a ZIP archive. Choose **Preferences → Browse Packages** and extract it there. Keep the `Gitective` folder intact so the executable stays alongside the plugin. Run a Gitective command from the command palette or context menu. Blame and commit details use popups, history opens a read-only output panel, and the inline annotation clears on movement or edit.
 
 In `Packages/User/Gitective.sublime-settings` set `inline_format` to a template or `command` to an explicit executable path. The plugin has no default key bindings.
 

@@ -103,7 +103,7 @@ Inline Blame.
 
 If your editor uses Open VSX, search its extension gallery for **Gitective**. Availability depends on the editor’s registry and policies.
 
-The integrations below are experimental. In JetBrains IDEs 2026.1 or later, search for **Gitective** in **Settings → Plugins** or [install from the Marketplace](https://plugins.jetbrains.com/plugin/37501-gitective). For the others, follow the [setup guide](editors/SETUP.md) to build a package for your operating system and processor. Each includes a local helper and runs queries on demand. Git must be on your PATH.
+The integrations below are experimental. In JetBrains IDEs 2026.1 or later, search for **Gitective** in **Settings → Plugins** or [install from the Marketplace](https://plugins.jetbrains.com/plugin/37501-gitective). For the others, follow the [setup guide](editors/SETUP.md) to install a package for your operating system and processor. Each includes a local helper and runs queries on demand. Git must be on your PATH.
 
 | Editor                                    | How to use it                                                           | Unsaved text             |
 | ----------------------------------------- | ----------------------------------------------------------------------- | ------------------------ |
