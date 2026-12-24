@@ -17,6 +17,7 @@ Find the commit, inspect the diff and follow the line across file renames.</p>
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=doguyilmaz.gitective"><img alt="VS Code Marketplace" src="https://badgen.net/vs-marketplace/v/doguyilmaz.gitective?label=Marketplace&color=1b191f"></a>
   <a href="https://open-vsx.org/extension/doguyilmaz/gitective"><img alt="Open VSX" src="https://img.shields.io/open-vsx/v/doguyilmaz/gitective?label=Open%20VSX&color=1b191f"></a>
+  <a href="https://plugins.jetbrains.com/plugin/37501-gitective"><img alt="JetBrains Marketplace" src="https://img.shields.io/badge/JetBrains-2026.1%2B-1b191f"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-ff9a27"></a>
 </p>
 
