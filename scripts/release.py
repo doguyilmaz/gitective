@@ -81,8 +81,13 @@ def stage(incoming, native):
                     bundle.getinfo("gitective/install.py")
 
 
+def jetbrains_variant(target):
+    return target.replace("darwin", "mac").replace("x64", "x86_64")
+
+
 def check_plugin(path, target, engine=None):
-    os_name, arch = target.replace("darwin", "mac").replace("x64", "x86_64").split("-")
+    variant = jetbrains_variant(target)
+    os_name, arch = variant.split("-")
     with ZipFile(path) as bundle:
         binary = check_engine(bundle, "gitective", target)
         if engine is not None and hashlib.sha256(binary).hexdigest() != digest(engine):
@@ -100,7 +105,8 @@ def check_plugin(path, target, engine=None):
             or vendor.text in ("@VENDOR@", PACKAGE["displayName"])
             or (VENDOR_NAME and vendor.text != VENDOR_NAME)):
         raise ValueError(f"Wrong JetBrains vendor in {path.name}")
-    if (xml.findtext("id") != PLUGIN_ID or xml.findtext("version") != VERSION
+    # JetBrains Marketplace rejects a version it already has, even for another platform.
+    if (xml.findtext("id") != PLUGIN_ID or xml.findtext("version") != f"{VERSION}-{variant}"
             or "com.intellij.modules.platform" not in deps or sorted(constraints) != sorted(expected)):
         raise ValueError(f"Wrong JetBrains descriptor in {path.name}")
 
@@ -121,8 +127,7 @@ def bundle_release(incoming, native, out):
             name = archive(editor, target)
             dest = name if editor != "sublime" else f"Gitective-{target.replace('darwin', 'osx')}.sublime-package"
             files[dest] = incoming / name
-        classifier = target.replace("darwin", "mac").replace("x64", "x86_64")
-        plugin = ROOT / "editors/jetbrains/build/distributions" / f"gitective-{VERSION}-{classifier}.zip"
+        plugin = ROOT / "editors/jetbrains/build/distributions" / f"gitective-{VERSION}-{jetbrains_variant(target)}.zip"
         check_plugin(plugin, target, native / target / "bin" / engine_name(target))
         files[archive("jetbrains", target)] = plugin
     out.mkdir(parents=True, exist_ok=True)

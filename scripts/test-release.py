@@ -43,13 +43,14 @@ class ReleaseTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / archive("jetbrains", "linux-arm64")
 
-            def package(*constraints, plugin_id=PLUGIN_ID, vendor="Sample Studio"):
+            def package(*constraints, plugin_id=PLUGIN_ID, vendor="Sample Studio",
+                        version=f"{VERSION}-linux-arm64"):
                 jar = io.BytesIO()
                 with ZipFile(jar, "w") as plugin:
                     deps = "".join(f'<plugin id="com.intellij.modules.{c}"/>' for c in ("platform", *constraints))
                     plugin.writestr("META-INF/pluginIcon.svg", "<svg/>")
                     plugin.writestr("META-INF/plugin.xml", (
-                        f"<idea-plugin><id>{plugin_id}</id><version>{VERSION}</version>"
+                        f"<idea-plugin><id>{plugin_id}</id><version>{version}</version>"
                         f'<vendor url="{VENDOR_URL}">{vendor}</vendor>'
                         f"<dependencies>{deps}</dependencies></idea-plugin>"
                     ))
@@ -63,7 +64,7 @@ class ReleaseTests(unittest.TestCase):
             check_plugin(path, "linux-arm64")
             with self.assertRaisesRegex(ValueError, "Unexpected executable"):
                 check_plugin(path, "linux-x64")
-            for bad in ({"plugin_id": "invalid.test"}, {"vendor": "Other Studio"}):
+            for bad in ({"plugin_id": "invalid.test"}, {"vendor": "Other Studio"}, {"version": VERSION}):
                 package("os.linux", "arch.arm64", **bad)
                 with self.assertRaisesRegex(ValueError, "Wrong JetBrains"):
                     check_plugin(path, "linux-arm64")

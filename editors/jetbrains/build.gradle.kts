@@ -1,7 +1,6 @@
 import groovy.json.JsonSlurper
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.tasks.BuildPluginTask
-import org.jetbrains.intellij.platform.gradle.tasks.PreparePluginVariantTask
 import org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 
@@ -95,10 +94,6 @@ providers.gradleProperty("verifyArchive").orNull?.let { path ->
 
 tasks.verifyPluginSignature {
     mustRunAfter(tasks.signPlugin)
-}
-
-tasks.withType<PreparePluginVariantTask>().configureEach {
-    pluginVersion.set(project.version.toString())
 }
 
 // The Gradle plugin also registers an empty ZIP for unconfigured platforms.
