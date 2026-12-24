@@ -20,6 +20,12 @@ val publisher = manifest["publisher"].toString()
 val vendorName = providers.environmentVariable("GITECTIVE_VENDOR_NAME").orNull
     ?.trim()?.takeIf { it.isNotEmpty() } ?: publisher
 
+val changes = root.resolve("CHANGELOG.md").readLines()
+    .dropWhile { it != "## $version" }.drop(1).takeWhile { !it.startsWith("## ") }
+    .joinToString("\n").trim().removePrefix("- ").split("\n- ")
+    .map { it.replace("&", "&amp;").replace("<", "&lt;").replace(Regex("`([^`]+)`"), "<code>$1</code>") }
+    .joinToString("", "<ul>", "</ul>") { "<li>$it</li>" }
+
 repositories {
     mavenCentral()
     intellijPlatform { defaultRepositories() }
@@ -53,6 +59,7 @@ intellijPlatform {
     pluginConfiguration {
         version = project.version.toString()
         id = "com.$publisher.gitective"
+        changeNotes = changes
         vendor {
             name = vendorName
             url = "https://$publisher.com"

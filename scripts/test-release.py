@@ -8,11 +8,19 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
-from release import ROOT, TARGETS, VERSION, PLUGIN_ID, VENDOR_URL, archive, check_arch, check_engine, check_plugin
+from release import ROOT, TARGETS, VERSION, PLUGIN_ID, VENDOR_URL, archive, changelog, check_arch, check_engine, check_plugin
 from neovim import generate
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_changelog_returns_one_version(self):
+        text = "# Changelog\n\n## 2.0.10\n\n## 2.0.1\n\n- First.\n- Second\n  line.\n\n## 2.0.0\n\n- Old.\n"
+        self.assertEqual(changelog(text, "2.0.1"), "- First.\n- Second\n  line.")
+        self.assertEqual(changelog(text, "2.0.0"), "- Old.")
+        for missing in ("2.0.10", "2.0", "3.0.0"):
+            with self.assertRaisesRegex(ValueError, "CHANGELOG"):
+                changelog(text, missing)
+
     def test_rejects_mislabelled_binaries(self):
         for target in TARGETS:
             with self.assertRaises(ValueError):
@@ -44,7 +52,7 @@ class ReleaseTests(unittest.TestCase):
             path = Path(tmp) / archive("jetbrains", "linux-arm64")
 
             def package(*constraints, plugin_id=PLUGIN_ID, vendor="Sample Studio",
-                        version=f"{VERSION}-linux-arm64"):
+                        version=f"{VERSION}-linux-arm64", changes="<ul><li>Sample</li></ul>"):
                 jar = io.BytesIO()
                 with ZipFile(jar, "w") as plugin:
                     deps = "".join(f'<plugin id="com.intellij.modules.{c}"/>' for c in ("platform", *constraints))
@@ -52,6 +60,7 @@ class ReleaseTests(unittest.TestCase):
                     plugin.writestr("META-INF/plugin.xml", (
                         f"<idea-plugin><id>{plugin_id}</id><version>{version}</version>"
                         f'<vendor url="{VENDOR_URL}">{vendor}</vendor>'
+                        f"<change-notes><![CDATA[{changes}]]></change-notes>"
                         f"<dependencies>{deps}</dependencies></idea-plugin>"
                     ))
                 with ZipFile(path, "w") as bundle:
@@ -64,7 +73,7 @@ class ReleaseTests(unittest.TestCase):
             check_plugin(path, "linux-arm64")
             with self.assertRaisesRegex(ValueError, "Unexpected executable"):
                 check_plugin(path, "linux-x64")
-            for bad in ({"plugin_id": "invalid.test"}, {"vendor": "Other Studio"}, {"version": VERSION}):
+            for bad in ({"plugin_id": "invalid.test"}, {"vendor": "Other Studio"}, {"version": VERSION}, {"changes": ""}):
                 package("os.linux", "arch.arm64", **bad)
                 with self.assertRaisesRegex(ValueError, "Wrong JetBrains"):
                     check_plugin(path, "linux-arm64")

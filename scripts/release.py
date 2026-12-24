@@ -22,6 +22,29 @@ TARGETS = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "windows-x6
 FOLDERS = {"cli": "gitective", "neovim": "gitective.nvim", "sublime": "Gitective", "zed": "gitective"}
 
 
+def changelog(text, version):
+    lines = text.splitlines()
+    heading = f"## {version}"
+    start = lines.index(heading) + 1 if heading in lines else len(lines)
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+    section = "\n".join(lines[start:end]).strip()
+    if not section:
+        raise ValueError(f"CHANGELOG.md has no entries for {version}")
+    return section
+
+
+def release_notes(version):
+    item = f"{PUBLISHER}.{PACKAGE['name']}"
+    links = {
+        "VS Code": f"https://marketplace.visualstudio.com/items?itemName={item}",
+        "Open VSX": f"https://open-vsx.org/extension/{item.replace('.', '/')}",
+        "JetBrains": f"https://plugins.jetbrains.com/plugin/37501-{PACKAGE['name']}",
+        "Neovim, Sublime Text, Zed and CLI": f"{REPO}/blob/v{version}/editors/SETUP.md",
+    }
+    section = changelog((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), version)
+    return f"{section}\n\n**Install:** {' · '.join(f'[{name}]({url})' for name, url in links.items())}\n"
+
+
 def digest(path):
     with path.open("rb") as src:
         return hashlib.file_digest(src, "sha256").hexdigest()
@@ -109,6 +132,8 @@ def check_plugin(path, target, engine=None):
     if (xml.findtext("id") != PLUGIN_ID or xml.findtext("version") != f"{VERSION}-{variant}"
             or "com.intellij.modules.platform" not in deps or sorted(constraints) != sorted(expected)):
         raise ValueError(f"Wrong JetBrains descriptor in {path.name}")
+    if "<li>" not in xml.findtext("change-notes", ""):
+        raise ValueError(f"Wrong JetBrains change notes in {path.name}")
 
 
 def bundle_release(incoming, native, out):
@@ -142,7 +167,7 @@ def bundle_release(incoming, native, out):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["stage", "bundle", "verify-plugin"])
+    parser.add_argument("command", choices=["stage", "bundle", "verify-plugin", "notes"])
     parser.add_argument("plugin", type=Path, nargs="?")
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
@@ -154,6 +179,8 @@ if __name__ == "__main__":
         check_plugin(args.plugin, targets[args.plugin.name])
     elif args.plugin:
         parser.error("Only verify-plugin accepts an archive path")
+    elif args.command == "notes":
+        print(release_notes(VERSION), end="")
     elif args.command == "stage":
         stage(inputs, native)
     else:
